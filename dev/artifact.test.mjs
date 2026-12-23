@@ -10,7 +10,7 @@ test("sources keep the hash of each page", () => {
   assert.deepEqual(from.pages, [{ id: "m/a", title: "A", content_hash: "h1" }, { id: "m/b", title: "m/b", content_hash: "h2" }]);
 });
 test("an attachment is the preview and the record of its origin", () => {
-  const [a, b] = attachment(o, image, from, []);
+  const [b, a] = attachment(o, image, from, []);
   assert.equal(a.path, "artifacts/sales.png");
   assert.equal(Buffer.from(a.content, "base64").toString(), "png");
   assert.equal(b.path, "artifacts/sales.json");
@@ -18,19 +18,26 @@ test("an attachment is the preview and the record of its origin", () => {
   assert.ok(!("if_match" in a) && !("if_match" in b));
 });
 test("on the artifact's own page the names are fixed", () => {
-  assert.deepEqual(attachment({ ...o, name: undefined }, image, from, []).map((a) => a.path), ["preview.png", "origin.json"]);
+  assert.deepEqual(attachment({ ...o, name: undefined }, image, from, []).map((a) => a.path), ["origin.json", "preview.png"]);
 });
 test("an existing preview is replaced only when asked, against the version read", () => {
   const current = [{ path: "artifacts/sales.png", sha256: "old" }];
   assert.throws(() => attachment(o, image, from, current), /already has/);
-  const [a, b] = attachment({ ...o, replace: true }, image, from, current);
+  const [b, a] = attachment({ ...o, replace: true }, image, from, current);
   assert.equal(a.if_match, "old");
   assert.ok(!("if_match" in b));
 });
 test("the record of another artifact is not replaced", () => {
   const current = [{ path: "artifacts/sales.png", sha256: "a" }, { path: "artifacts/sales.json", sha256: "b" }];
   assert.throws(() => attachment({ ...o, replace: true }, image, from, current, { artifact: "art_2" }), /art_2, not art_1/);
-  assert.deepEqual(attachment({ ...o, replace: true }, image, from, current, { artifact: "art_1" }).map((a) => a.if_match), ["a", "b"]);
+  assert.deepEqual(attachment({ ...o, replace: true }, image, from, current, { artifact: "art_1" }).map((a) => a.if_match), ["b", "a"]);
+});
+test("an attachment that stopped halfway is finished by the same command", () => {
+  const current = [{ path: "artifacts/sales.json", sha256: "b" }];
+  const again = attachment(o, image, from, current, { artifact: "art_1", version: "ver_1" });
+  assert.deepEqual(again.map((a) => a.if_match), ["b", undefined]);
+  assert.throws(() => attachment(o, image, from, current, { artifact: "art_1", version: "ver_0" }), /use --replace/);
+  assert.throws(() => attachment(o, image, from, current, { artifact: "art_2", version: "ver_1" }), /art_2/);
 });
 test("a preview left in another format is reported", () => {
   const current = ["preview.png", "preview.svg", "origin.json", "preview-2.png", "artifacts/sales.svg", "artifacts/sales.json"].map((path) => ({ path }));
