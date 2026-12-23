@@ -9,6 +9,22 @@ test("page content cannot inject HTML", () => {
   const h = markdown('<script>x</script> `<b>` [a](javascript:alert(1)) [q](https://x.y/"onclick=1)\n\n```\n</code><img>\n```', link);
   assert.doesNotMatch(h, /<script|<img|<b>|href="javascript|" ?onclick/);
 });
+test("nothing inside a URL or an alt text becomes a tag in the attribute", () => {
+  const body = "[a](https://x.y/![z](https://q.y/onmouseover=alert`1`//)) [b](https://x.y/[[id|lab]]) ![`c` [[id|lab]]](c.png)";
+  const h = build("k", [page("m/a", body)], { "m/a": { "c.png": "Qw==" } }).get("k/m/a.html");
+  for (const [, value] of h.matchAll(/(?:href|alt)="([^"]*)"/g)) assert.doesNotMatch(value, /[<>\u0000]/);
+  assert.equal(h.match(/<a /g).length, 2);
+  assert.match(h, /href="https:\/\/x\.y\/!\[z\]\(https:\/\/q\.y\/onmouseover=alert`1`\/\/\)"/);
+  assert.match(h, /href="https:\/\/x\.y\/\[\[id\|lab\]\]"/);
+  assert.match(h, /alt="`c` \[\[id\|lab\]\]"/);
+});
+test("the text of the page is kept as written", () => {
+  assert.equal(markdown("# Guide to C#", link), "<h1>Guide to C#</h1>");
+  assert.equal(markdown("## Closed ##", link), "<h2>Closed</h2>");
+  assert.equal(markdown("```cmd``` runs\n\n# After", link), "<p><code>cmd</code> runs</p>\n<h1>After</h1>");
+  assert.equal(markdown("\\*plain\\* \\`x\\` `a\\*b` C:\\dir", link), "<p>*plain* &#96;x&#96; <code>a\\*b</code> C:\\dir</p>".replaceAll("&#96;", "`"));
+  assert.match(markdown("[w](https://x.y/Foo_(bar)) (see [z](https://x.y/z))", link), /href="https:\/\/x\.y\/Foo_\(bar\)" rel="noreferrer">w<\/a> \(see <a href="https:\/\/x\.y\/z"/);
+});
 test("a pipe in a link or code does not split a table cell", () => {
   const h = markdown("| a | b |\n|---|---|\n| [[m/x|X]] | `p|q` |", link);
   assert.equal(h.match(/<td>/g).length, 2);

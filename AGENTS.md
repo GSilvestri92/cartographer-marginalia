@@ -2,7 +2,7 @@
 
 Plugin Cartographer che collega la KB ad Artifact Server: artefatti interattivi dalle pagine, revisioni delle pagine, e decisioni dai commenti alla KB.
 
-Stato: la versione 0.4.0 è provata in locale. Cosa resta da provare è in `docs/spec.md`.
+Stato: la versione 0.4.0 è provata in locale, le correzioni della 0.4.1 solo con i test automatici. Cosa resta da provare è in `docs/spec.md`.
 
 ## Prima di lavorare
 
