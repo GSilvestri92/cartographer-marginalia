@@ -2,7 +2,8 @@
 // No dependencies. Prints JSON. See ../SKILL.md: the user agrees before `install`, `connect`, `team`, `stop` and `remove`.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,6 +15,8 @@ export const RELEASE = {
   size: 34544287,
   sha256: "ec9e12dd4438d844fb7300627ab2f62467df5c47b6bd5bb1db59f4c57b62031f",
 };
+// Always the same port, so that a link to an artifact kept in the KB still works after a restart.
+export const PORT = 43117;
 const MIN_NODE = [24, 12];
 const CLIENTS = ["claude", "codex", "cursor", "vscode"];
 
@@ -24,7 +27,7 @@ const nodeOk = () => {
 const places = (o) => {
   const root = resolve(o.root ?? join(homedir(), ".marginalia", "artifact-server"));
   const program = join(root, RELEASE.version);
-  return { root, program, main: join(program, "dist", "cli", "main.js"), data: resolve(o.data ?? join(homedir(), ".artifact-server")) };
+  return { root, program, launcher: join(root, "setup.mjs"), main: join(program, "dist", "cli", "main.js"), data: resolve(o.data ?? join(homedir(), ".artifact-server")) };
 };
 
 /**
@@ -125,7 +128,9 @@ function connectClaude(p) {
   const state = claudeState(p);
   if (state === "other") throw new Error("Claude Code already has an unmanaged artifact-server entry: left as it is");
   if (state === "ours") disconnectClaude();
-  const r = claude(["mcp", "add", "--transport", "stdio", "--scope", "user", "artifact-server", "--", process.execPath, p.main, "mcp", "--data", p.data]);
+  // A copy outside the plugin, whose folder changes with each version.
+  if (resolve(import.meta.filename) !== p.launcher) copyFileSync(import.meta.filename, p.launcher);
+  const r = claude(["mcp", "add", "--transport", "stdio", "--scope", "user", "artifact-server", "--", process.execPath, p.launcher, "bridge", "--root", p.root, "--data", p.data]);
   if (r.code !== 0) throw new Error(r.out);
 }
 function disconnectClaude() {
@@ -133,8 +138,47 @@ function disconnectClaude() {
   if (r.code !== 0) throw new Error(`could not disconnect claude, nothing removed: ${r.out}`);
 }
 
-/** Starts the bridge as an agent would, which starts the server, and counts the tools it offers. */
-function countTools(p) {
+const recordOf = (p) => json(existsSync(join(p.data, "local-service.json")) ? readFileSync(join(p.data, "local-service.json"), "utf8") : "");
+const healthy = (record) => (record?.pid && record.origin
+  ? fetch(new URL("/health", record.origin), { signal: AbortSignal.timeout(2000) }).then(async (r) => r.ok && (await r.json()).status === "ok").catch(() => false)
+  : false);
+export const portFree = (port) => new Promise((done) => {
+  const s = createServer().once("error", () => done(false));
+  s.listen(port, "127.0.0.1", () => s.close(() => done(true)));
+});
+
+/**
+ * Starts the server on PORT unless it runs already, the way the bridge of Artifact Server 0.2.0 does on a random port:
+ * same lock file, same hidden --managed option. When it cannot, the bridge starts it on a random port.
+ */
+export async function ensure(p, port = PORT) {
+  if (await healthy(recordOf(p)) || !(await portFree(port))) return;
+  mkdirSync(p.data, { recursive: true, mode: 0o700 });
+  const lock = join(p.data, "local-service-start.lock");
+  try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); } catch { return; } // another agent is starting it
+  try {
+    if (await healthy(recordOf(p))) return;
+    const log = openSync(join(p.data, "local-service.log"), "a", 0o600);
+    spawn(process.execPath, [p.main, "start", "--data", p.data, "--port", String(port), "--managed"], {
+      detached: true, windowsHide: true, stdio: ["ignore", log, log], env: { ARTIFACT_SERVER_REQUEST_LOG_SAMPLE_RATE: "0", ...process.env },
+    }).on("error", () => {}).unref();
+    closeSync(log);
+    for (let i = 0; i < 100 && !(await healthy(recordOf(p))); i++) await new Promise((r) => setTimeout(r, 100));
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+/** What the agent runs: the server on its port, then the bridge of Artifact Server in this same process. */
+async function bridge(p) {
+  await ensure(p).catch((e) => console.error(`marginalia: ${e.message}`));
+  process.argv = [process.execPath, p.main, "mcp", "--data", p.data];
+  await import(pathToFileURL(p.main).href);
+}
+
+/** Starts the bridge as an agent would and counts the tools it offers. */
+async function countTools(p) {
+  await ensure(p);
   return new Promise((done, fail) => {
     const child = spawn(process.execPath, [p.main, "mcp", "--data", p.data], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
     const end = (f, v) => { clearTimeout(timer); child.stdin.end(); child.kill(); f(v); };
@@ -167,6 +211,8 @@ function status(p) {
     program: { path: p.program, version, installed: version === RELEASE.version },
     data: { path: p.data, exists: existsSync(p.data) },
     running: doctor?.service?.reachable ?? false,
+    origin: doctor?.service?.reachable ? recordOf(p)?.origin ?? null : null,
+    stableLinks: doctor?.service?.reachable ? recordOf(p)?.origin === `http://127.0.0.1:${PORT}` : null,
     clients: Object.fromEntries((doctor?.clients ?? []).map((c) => [c.client, c.client === "claude" && c.installed
       ? claudeState(p) : !c.installed ? "not found" : c.managed ? "ours" : "none"])),
     cli: version ? [process.execPath, p.main] : null,
@@ -239,12 +285,9 @@ function team(client, address) {
 }
 
 async function stop(p) {
-  const record = json(existsSync(join(p.data, "local-service.json")) ? readFileSync(join(p.data, "local-service.json"), "utf8") : "");
-  if (!record?.pid || !record.origin) return false;
+  const record = recordOf(p);
   // Only a process that still answers as Artifact Server is ours: a PID may have been reused.
-  const healthy = await fetch(new URL("/health", record.origin), { signal: AbortSignal.timeout(2000) })
-    .then(async (r) => r.ok && (await r.json()).status === "ok").catch(() => false);
-  if (!healthy) return false;
+  if (!(await healthy(record))) return false;
   process.kill(record.pid);
   for (let i = 0; i < 50; i++) {
     try { process.kill(record.pid, 0); } catch { return true; }
@@ -268,6 +311,7 @@ async function remove(p) {
   const stopped = await stop(p);
   const existed = existsSync(p.program);
   rmSync(p.program, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  rmSync(p.launcher, { force: true });
   return { disconnected, stopped, removed: existed ? p.program : null, dataKept: existsSync(p.data) ? p.data : null };
 }
 
@@ -298,6 +342,7 @@ async function main(argv) {
     team: () => team(args[0], args[1]), stop: async () => ({ stopped: await stop(p) }), remove: () => remove(p),
   }[command];
   if (command === "cli") return cli(p, argv.slice(1));
+  if (command === "bridge") return bridge(p);
   if (!out) throw new Error("usage: setup.mjs status | install | connect <client> | team <client> <https://host/mcp> | stop | remove | cli <artifactserver arguments>");
   console.log(JSON.stringify(await out(), null, 2));
 }

@@ -17,6 +17,9 @@ test("an attachment is the preview and the record of its origin", () => {
   assert.deepEqual(JSON.parse(b.content), { ...from, artifact: "art_1", version: "ver_1" });
   assert.ok(!("if_match" in a) && !("if_match" in b));
 });
+test("on the artifact's own page the names are fixed", () => {
+  assert.deepEqual(attachment({ ...o, name: undefined }, image, from, []).map((a) => a.path), ["preview.png", "origin.json"]);
+});
 test("an existing preview is replaced only when asked, against the version read", () => {
   const current = [{ path: "artifacts/sales.png", sha256: "old" }];
   assert.throws(() => attachment(o, image, from, current), /already has/);
