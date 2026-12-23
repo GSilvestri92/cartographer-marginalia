@@ -2,7 +2,7 @@
 // nothing loaded from the network. Everything that comes from a page is escaped.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -10,16 +10,32 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const safeId = (id) => id.split("/").every((p) => NAME.test(p));
 const fileOf = (kb, id) => `${kb}/${id}.html`;
 
-export function inline(text, link) {
+// The image types the Atlas shows. An SVG in <img> runs no script.
+const IMAGE = { avif: "avif", gif: "gif", jpeg: "jpeg", jpg: "jpeg", png: "png", svg: "svg+xml", webp: "webp" };
+const imageType = (path) => Object.hasOwn(IMAGE, path.split(".").at(-1).toLowerCase()) ? `image/${IMAGE[path.split(".").at(-1).toLowerCase()]}` : null;
+
+/** The asset of its own page that an image points to, or null: remote, outside the page's folder, or not an image. */
+export function assetPath(url) {
+  let path;
+  try { path = posix.normalize(decodeURIComponent(url)); } catch { return null; }
+  return /^(\/|\.\.(\/|$))|[\\:]/.test(path) || !imageType(path) ? null : path;
+}
+
+export function inline(text, link, image) {
   const kept = [];
   const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
   let s = text.replace(/\u0000/g, "");
   s = s.replace(/(`+)(.+?)\1(?!`)/g, (_, _t, c) => keep(`<code>${esc(c.trim())}</code>`));
   s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => keep(link(id.trim(), label)));
-  s = s.replace(/!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, url) =>
-    keep(/^https?:\/\//i.test(url)
-      ? `<a href="${esc(url)}" rel="noreferrer">${esc(label || url)}</a>`
-      : `${esc(label)} <span class="ref">(${esc(url)})</span>`));
+  const ref = (label, url) => /^https?:\/\//i.test(url)
+    ? `<a href="${esc(url)}" rel="noreferrer">${esc(label || url)}</a>`
+    : `${esc(label)} <span class="ref">(${esc(url)})</span>`;
+  // Images first: one can be the label of a link.
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt, url) => {
+    const src = image?.(url);
+    return keep(src ? `<img src="${esc(src)}" alt="${esc(alt)}">` : ref(alt, url));
+  });
+  s = s.replace(/\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, url) => keep(ref(label, url)));
   s = esc(s)
     .replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^\w*])\*(?=[^\s*])([^*]+?)\*(?![\w*])/g, "$1<em>$2</em>")
@@ -54,7 +70,7 @@ function cells(row) {
 
 const indentOf = (l) => l.match(/^\s*/)[0].length;
 
-export function markdown(src, link) {
+export function markdown(src, link, image) {
   const lines = src.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
   const out = [];
   let i = 0;
@@ -72,11 +88,11 @@ export function markdown(src, link) {
       i++;
       out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
     } else if ((m = l.match(HEAD))) {
-      out.push(`<h${m[1].length}>${inline(m[2], link)}</h${m[1].length}>`); i++;
+      out.push(`<h${m[1].length}>${inline(m[2], link, image)}</h${m[1].length}>`); i++;
     } else if (RULE.test(l)) {
       out.push("<hr>"); i++;
     } else if (isTable(i)) {
-      const row = (r, tag) => `<tr>${cells(r).map((c) => `<${tag}>${inline(c, link)}</${tag}>`).join("")}</tr>`;
+      const row = (r, tag) => `<tr>${cells(r).map((c) => `<${tag}>${inline(c, link, image)}</${tag}>`).join("")}</tr>`;
       const head = row(l, "th");
       const body = [];
       for (i += 2; i < lines.length && lines[i].includes("|") && lines[i].trim(); i++) body.push(row(lines[i], "td"));
@@ -84,7 +100,7 @@ export function markdown(src, link) {
     } else if (/^\s*>/.test(l)) {
       const q = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) q.push(lines[i].replace(/^\s*> ?/, ""));
-      out.push(`<blockquote>${markdown(q.join("\n"), link)}</blockquote>`);
+      out.push(`<blockquote>${markdown(q.join("\n"), link, image)}</blockquote>`);
     } else if ((m = l.match(LIST))) {
       const base = m[1].length;
       const ordered = /\d/.test(m[2]);
@@ -111,7 +127,7 @@ export function markdown(src, link) {
         const task = item[0].match(/^\[([ xX])\]\s+(.*)$/);
         if (task) item[0] = task[2];
         const box = task ? `<span class="box">${task[1] === " " ? "☐" : "☑"}</span> ` : "";
-        const html = markdown(item.join("\n"), link).replace(/^<p>([\s\S]*?)<\/p>/, "$1");
+        const html = markdown(item.join("\n"), link, image).replace(/^<p>([\s\S]*?)<\/p>/, "$1");
         items.push(`<li${task ? ' class="task"' : ""}>${box}${html}</li>`);
       }
       const first = l.match(/^\s*(\d+)/);
@@ -119,7 +135,7 @@ export function markdown(src, link) {
     } else {
       const p = [l.trim()];
       for (i++; i < lines.length && lines[i].trim() && !starts(i); i++) p.push(lines[i].trim());
-      out.push(`<p>${inline(p.join("\n"), link)}</p>`);
+      out.push(`<p>${inline(p.join("\n"), link, image)}</p>`);
     }
   }
   return out.join("\n");
@@ -130,7 +146,7 @@ const CSS = `:root{color-scheme:light dark;--bg:#fbfaf7;--fg:#22262b;--dim:#646b
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,sans-serif}
 main{max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 4rem;overflow-wrap:anywhere}
 h1,h2,h3,h4,h5,h6{line-height:1.25;margin:2em 0 .5em}h1{font-size:1.9rem;margin-top:.6em}h2{font-size:1.35rem}h3{font-size:1.1rem}
-a{color:var(--link)}.meta,footer,.ref{color:var(--dim);font-size:.85rem}footer{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}
+a{color:var(--link)}img{max-width:100%;height:auto}.meta,footer,.ref{color:var(--dim);font-size:.85rem}footer{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}
 code{font:.88em ui-monospace,Consolas,monospace;background:var(--soft);padding:.1em .3em;border-radius:3px}
 pre{background:var(--soft);padding:1rem;overflow-x:auto;border-radius:6px;overflow-wrap:normal}pre code{padding:0;background:none}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:.93rem;overflow-wrap:normal}th,td{border:1px solid var(--line);padding:.45rem .7rem;text-align:left;vertical-align:top}th{background:var(--soft)}
@@ -144,8 +160,15 @@ ${body}
 </main></body></html>
 `;
 
-/** pages: concept_read results. Returns a Map of relative path to HTML. */
-export function build(kb, pages) {
+/** The assets a page shows as images, found by rendering it: an image in a code block is not one. */
+export function imagesOf(page) {
+  const found = new Set();
+  markdown(page.body, () => "", (url) => { const p = assetPath(url); if (p) found.add(p); });
+  return [...found];
+}
+
+/** pages: concept_read results; images: page ID to { asset path: base64 }. Returns a Map of relative path to HTML. */
+export function build(kb, pages, images = {}) {
   if (!NAME.test(kb)) throw new Error(`invalid KB name: ${kb}`);
   const ids = new Set();
   for (const p of pages) {
@@ -163,10 +186,15 @@ export function build(kb, pages) {
       const text = label || titles.get(id) || id;
       return `${esc(text)}${text === id ? "" : ` <span class="ref">(${esc(id)})</span>`}`;
     };
+    const image = (url) => {
+      const path = assetPath(url);
+      const data = path && images[p.id]?.[path];
+      return data ? `data:${imageType(path)};base64,${data}` : null;
+    };
     const title = titles.get(p.id);
     const hasH1 = /^\s*#\s/.test(p.body);
     files.set(fileOf(kb, p.id), shell(title, `<p class="meta">${[p.id, f.type, f.status].filter(Boolean).map(esc).join(" · ")}</p>
-${hasH1 ? "" : `<h1>${esc(title)}</h1>\n`}${markdown(p.body, link)}
+${hasH1 ? "" : `<h1>${esc(title)}</h1>\n`}${markdown(p.body, link, image)}
 <footer>Copy for review of <code>${esc(p.id)}</code>, KB <code>${esc(kb)}</code>.<br>Content hash: <code>${esc(p.content_hash)}</code></footer>`));
   }
   if (pages.length > 1) files.set("index.html", shell("Pages under review", `<h1>Pages under review</h1>
@@ -175,22 +203,39 @@ ${hasH1 ? "" : `<h1>${esc(title)}</h1>\n`}${markdown(p.body, link)}
   return files;
 }
 
-function readPages(ids, { provider, url }) {
-  const input = ids.map((id) => JSON.stringify({ tool: "concept_read", arguments: { id, full: true }, id })).join("\n") + "\n";
-  const r = spawnSync("cartographer", ["call", ...(url ? ["--url", url] : ["--provider", provider]), "--batch", "-", "--output", "json"], { input, encoding: "utf8", maxBuffer: 64 << 20 });
+/** Runs tools of one KB in one `cartographer call`; an answer per request, in order. A failed one has `ok: false`. */
+export function call(requests, { provider, url, kb }) {
+  const input = requests.map(([tool, args], id) => JSON.stringify({ tool, arguments: args, id })).join("\n") + "\n";
+  const r = spawnSync("cartographer", ["call", ...(url ? ["--url", url] : ["--provider", provider]), "--kb", kb, "--batch", "-", "--output", "json"], { input, encoding: "utf8", maxBuffer: 512 << 20 });
   if (r.error) throw new Error(`cannot run cartographer: ${r.error.message}`);
-  if (r.status !== 0) throw new Error(`cartographer call failed:\n${r.stderr}\n${r.stdout.slice(0, 2000)}`);
-  return r.stdout.trim().split("\n").map(parseLine);
+  const lines = r.stdout.trim().split("\n").filter(Boolean);
+  if (lines.length !== requests.length) throw new Error(`cartographer call failed:\n${r.stderr}\n${r.stdout.slice(0, 2000)}`);
+  return lines;
 }
 
-/** One line of `cartographer call --batch`, down to the tool's own JSON. */
-export function parseLine(line) {
+export const readPages = (ids, o) => call(ids.map((id) => ["concept_read", { id, full: true }]), o).map((l) => parseLine(l));
+
+/** The images of the pages as base64, and those that could not be read. */
+export function readImages(pages, o) {
+  const wanted = pages.flatMap((p) => imagesOf(p).map((path) => ({ id: p.id, path })));
+  const images = {};
+  const missing = [];
+  if (!wanted.length) return { images, missing };
+  call(wanted.map((w) => ["asset_read", { concept_id: w.id, path: w.path, encoding: "base64" }]), o).forEach((line, i) => {
+    const { id, path } = wanted[i];
+    try { (images[id] ??= {})[path] = parseLine(line, "content", "sha256").content; } catch { missing.push(`${id}: ${path}`); }
+  });
+  return { images, missing };
+}
+
+/** One line of `cartographer call --batch`, down to the tool's own JSON, which has the two given keys. */
+export function parseLine(line, key = "body", hash = "content_hash") {
   let v = JSON.parse(line);
-  for (let i = 0; i < 6 && v && !(v.id && "body" in v); i++) {
+  for (let i = 0; i < 6 && v && !(key in Object(v) && hash in Object(v)); i++) {
     if (typeof v === "string") v = JSON.parse(v);
     else v = v.structuredContent ?? v.result ?? v.content?.[0]?.text ?? v.text;
   }
-  if (!v?.content_hash) throw new Error(`unexpected answer from cartographer: ${line.slice(0, 300)}`);
+  if (!v?.[hash]) throw new Error(`unexpected answer from cartographer: ${line.slice(0, 300)}`);
   return v;
 }
 
@@ -207,7 +252,10 @@ function main(argv) {
   const bad = ids.find((id) => !safeId(id));
   if (bad) throw new Error(`invalid page ID: ${bad}`);
   if (existsSync(opt.out) && readdirSync(opt.out).length) throw new Error(`${opt.out} is not empty: everything in it would be published`);
-  const files = build(opt.kb, readPages(ids, opt));
+  const pages = readPages(ids, opt);
+  const { images, missing } = readImages(pages, opt);
+  if (missing.length) console.error(`images not found, shown as text:\n${missing.join("\n")}`);
+  const files = build(opt.kb, pages, images);
   for (const [rel, html] of files) {
     const path = join(opt.out, rel);
     mkdirSync(dirname(path), { recursive: true });

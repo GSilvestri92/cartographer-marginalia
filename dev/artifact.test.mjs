@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { attachment, sources } from "../plugin/skills/kb-to-artifact/scripts/artifact.mjs";
+
+const from = sources("kb1", [{ id: "m/a", frontmatter: { title: "A" }, content_hash: "h1" }, { id: "m/b", content_hash: "h2" }]);
+const o = { kb: "kb1", page: "m/a", name: "sales", preview: "C:/x/Shot.PNG", sources: "s.json", artifact: "art_1", version: "ver_1" };
+const image = Buffer.from("png");
+
+test("sources keep the hash of each page", () => {
+  assert.deepEqual(from.pages, [{ id: "m/a", title: "A", content_hash: "h1" }, { id: "m/b", title: "m/b", content_hash: "h2" }]);
+});
+test("an attachment is the preview and the record of its origin", () => {
+  const [a, b] = attachment(o, image, from, []);
+  assert.equal(a.path, "artifacts/sales.png");
+  assert.equal(Buffer.from(a.content, "base64").toString(), "png");
+  assert.equal(b.path, "artifacts/sales.json");
+  assert.deepEqual(JSON.parse(b.content), { ...from, artifact: "art_1", version: "ver_1" });
+  assert.ok(!("if_match" in a) && !("if_match" in b));
+});
+test("an existing preview is replaced only when asked, against the version read", () => {
+  const current = [{ path: "artifacts/sales.png", sha256: "old" }];
+  assert.throws(() => attachment(o, image, from, current), /already has/);
+  const [a, b] = attachment({ ...o, replace: true }, image, from, current);
+  assert.equal(a.if_match, "old");
+  assert.ok(!("if_match" in b));
+});
+test("bad names, files that are not images, large previews and foreign sources are refused", () => {
+  assert.throws(() => attachment({ ...o, name: "../x" }, image, from, []), /--name/);
+  assert.throws(() => attachment({ ...o, preview: "x.html" }, image, from, []), /not an image/);
+  assert.throws(() => attachment(o, Buffer.alloc((2 << 20) + 1), from, []), /under 2 MB/);
+  assert.throws(() => attachment({ ...o, kb: "kb2" }, image, from, []), /not written by/);
+  assert.throws(() => attachment(o, image, {}, []), /not written by/);
+});
