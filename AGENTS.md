@@ -28,7 +28,7 @@ cartographer plugin validate plugin
 Run it after every change to `plugin/`. It works offline and installs nothing.
 
 ```powershell
-node --test "dev/*.test.mjs"
+node --test dev/render.test.mjs dev/setup.test.mjs dev/artifact.test.mjs
 ```
 
 Run it after every change to a script. GitHub Actions runs it too, on Windows, Linux and macOS (`.github/workflows/test.yml`), but not `plugin validate`, which needs Cartographer. To try `setup.mjs` without touching the real configuration, set `HOME` and `USERPROFILE` to a temporary folder.
