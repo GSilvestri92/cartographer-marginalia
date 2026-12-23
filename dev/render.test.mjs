@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assetPath, build, imagesOf, markdown } from "../plugin/skills/kb-to-review/scripts/render.mjs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { assetPath, build, imagesOf, markdown, safeId } from "../plugin/skills/kb-to-review/scripts/render.mjs";
 
 const link = (id, label) => `<a>${label || id}</a>`;
 const page = (id, body, frontmatter = {}) => ({ id, body, frontmatter, content_hash: "h".repeat(64) });
@@ -57,6 +62,20 @@ test("IDs that leave the folder, duplicates and partial pages are refused", () =
   assert.throws(() => build("..", [page("x", "")]));
   assert.throws(() => build("k", [page("x", ""), page("x", "")]));
   assert.throws(() => build("k", [{ id: "x" }]));
+});
+test("older page IDs are accepted, names that a system cannot store are not", () => {
+  for (const id of ["m/città", "m/_index", "m/a b", "m/v1.2"]) assert.ok(safeId(id), id);
+  for (const id of ["", "m/", "/m", "m//a", "m/..", "./a", "m/.git", "m/a.", "m/a ", "m\\a", "C:/a", "m/a:b", "m/a\u0000", "m/NUL", "m/aux.x", "-m/a"]) assert.ok(!safeId(id), id);
+  assert.throws(() => build("k", [page("m/A", ""), page("m/a", "")]), /twice/);
+});
+test("the scripts run through a link to their folder", (t) => {
+  const d = mkdtempSync(join(tmpdir(), "marginalia-")); t.after(() => rmSync(d, { recursive: true, force: true }));
+  symlinkSync(fileURLToPath(new URL("../plugin/skills", import.meta.url)), join(d, "skills"), "junction");
+  for (const s of ["kb-to-review/scripts/render.mjs", "kb-to-artifact/scripts/artifact.mjs", "marginalia-setup/scripts/setup.mjs"]) {
+    const r = spawnSync(process.execPath, [join(d, "skills", s)], { encoding: "utf8" });
+    assert.equal(r.status, 1, s);
+    assert.match(r.stderr, /usage/, s);
+  }
 });
 test("images of the page are embedded, all others stay text", () => {
   const body = "![Flow <b>](img/flow.svg) ![x](./a%20b.PNG) ![gone](no.png) ![web](https://x.y/z.png) [![in](c.png)](https://x.y/)\n\n```\n![code](code.png)\n```";

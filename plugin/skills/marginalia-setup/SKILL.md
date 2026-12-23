@@ -11,7 +11,8 @@ file. It prints JSON, or an error on stderr with exit code 1.
 
 ## 1. Check first
 
-If the tools `artifact_*` and `comment_*` are already available, setup is done: say so and stop.
+To remove or update Artifact Server, or to fix `stableLinks`, go on with `status` below, then "Remove or update". For a setup,
+if the tools `artifact_*` and `comment_*` are already available, it is done: say so and stop.
 
     node "<skill dir>/scripts/setup.mjs" status
 
@@ -69,6 +70,7 @@ browser asks. Then they can repeat their request.
 
 ## Remove or update
 
+- **`stableLinks` false**, with port 43117 free: on a yes, `stop` and then `connect` again (step 3 says when it happens).
 - **Remove:** tell the user what goes (the MCP entry of each connected agent, the running server, `program.path`), wait for a
   yes, then run `setup.mjs remove`. `unchecked` lists agents whose entry it could not look at, because the program or the agent's
   command does not run: tell the user to look for an `artifact-server` entry there. It keeps `dataKept`, which holds their pages and comments: say where it is, and never delete it
