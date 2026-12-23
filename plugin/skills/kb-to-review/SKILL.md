@@ -39,7 +39,7 @@ and stop. Part A also needs Node.js 20+ and the `cartographer` command.
 5. Give the user one link per page: `links.review` plus `&path=<kb>/<id>.html`, URL-encoded
    (`&path=ops-kb%2Fops%2Fbackup.html`). It opens that page ready for comments. The pages do not link to each
    other on purpose: a link followed inside the review window leaves it blank.
-   A link to a server on this machine works only here, and only until that server restarts: then take a new one from
+   A link to a server on this machine works only here, while that server runs. If it does not answer, take a new one from
    `artifact_get`.
 
 ## B. Apply the comments

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:net";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentEnv, claudeEntry, teamUrl, unpack, patiently } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
+import { agentEnv, claudeEntry, teamUrl, unpack, patiently, portFree } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
 
 const script = fileURLToPath(new URL("../plugin/skills/marginalia-setup/scripts/setup.mjs", import.meta.url));
 const temp = (t) => { const d = mkdtempSync(join(tmpdir(), "marginalia-")); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
@@ -73,4 +74,12 @@ test("a rename that Windows refuses for a moment is tried again", async () => {
   await assert.rejects(patiently(busy("ENOENT"), [1, 1, 1]), /ENOENT/);
   n = -9;
   await assert.rejects(patiently(busy("EBUSY"), [1]), /EBUSY/);
+});
+test("a taken port is seen as taken", async () => {
+  const s = createServer();
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  const { port } = s.address();
+  assert.equal(await portFree(port), false);
+  await new Promise((r) => s.close(r));
+  assert.equal(await portFree(port), true);
 });
