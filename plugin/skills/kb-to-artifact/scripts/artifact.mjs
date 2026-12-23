@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 import { assetPath, call, readPages, safeId } from "../../kb-to-review/scripts/render.mjs";
 
 const USAGE = `usage: artifact.mjs sources --kb <kb> --out <file.json> [--provider <client> | --url <server>] <id> [<id> ...]
-       artifact.mjs attach --kb <kb> --page <id> --name <slug> --preview <image> --sources <file.json>
-                    --artifact <artifact ID> --version <version ID> [--replace] [--provider <client> | --url <server>]`;
+       artifact.mjs attach --kb <kb> --page <id> --preview <image> --sources <file.json>
+                    --artifact <artifact ID> --version <version ID> [--name <slug>] [--replace] [--provider <client> | --url <server>]`;
 const MAX = 2 << 20;
 
 /** The pages an artifact is made from, as they are now. */
@@ -14,17 +14,20 @@ export const sources = (kb, pages) => ({
   schema: 1, kb, pages: pages.map((p) => ({ id: p.id, title: p.frontmatter?.title ?? p.id, content_hash: p.content_hash })),
 });
 
-/** The two asset_write calls of an attachment. `current` is what asset_list says of the page. */
+/**
+ * The two asset_write calls of an attachment. `current` is what asset_list says of the page.
+ * Without a name the page is the artifact's own; with one, it is a page that shows several.
+ */
 export function attachment(o, preview, from, current) {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(o.name)) throw new Error(`--name must be lower case letters, digits and hyphens: ${o.name}`);
-  const image = `artifacts/${o.name}${extname(o.preview).toLowerCase()}`;
+  if (o.name !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(o.name)) throw new Error(`--name must be lower case letters, digits and hyphens: ${o.name}`);
+  const image = `${o.name ? `artifacts/${o.name}` : "preview"}${extname(o.preview).toLowerCase()}`;
   if (!assetPath(image)) throw new Error(`${o.preview} is not an image the Atlas shows (png, jpg, gif, webp, avif, svg)`);
   if (preview.length > MAX) throw new Error(`${o.preview} is ${(preview.length / 1048576).toFixed(1)} MB: a preview stays in the history of the KB, keep it under 2 MB`);
   if (from?.schema !== 1 || from.kb !== o.kb || !from.pages?.length) throw new Error(`${o.sources} was not written by "artifact.mjs sources" for the KB ${o.kb}`);
   const record = `${JSON.stringify({ ...from, artifact: o.artifact, version: o.version }, null, 2)}\n`;
-  return [[image, preview.toString("base64"), "base64"], [`artifacts/${o.name}.json`, record, "text"]].map(([path, content, encoding]) => {
+  return [[image, preview.toString("base64"), "base64"], [o.name ? `artifacts/${o.name}.json` : "origin.json", record, "text"]].map(([path, content, encoding]) => {
     const old = current.find((a) => a.path === path);
-    if (old && !o.replace) throw new Error(`${o.page} already has ${path}: use another name, or --replace for a new version of the same artifact`);
+    if (old && !o.replace) throw new Error(`${o.page} already has ${path}: use --replace for a new version of the same artifact, or another page`);
     return { concept_id: o.page, path, content, encoding, reason: `Artifact ${o.artifact}`, ...(old ? { if_match: old.sha256 } : {}) };
   });
 }
@@ -51,7 +54,7 @@ function main([command, ...argv]) {
   if (command === "sources" && o.kb && o.out && ids.length) {
     writeFileSync(o.out, `${JSON.stringify(sources(o.kb, readPages([...new Set(ids)], o)), null, 2)}\n`);
     console.log(o.out);
-  } else if (command === "attach" && o.kb && o.page && o.name && o.preview && o.sources && o.artifact && o.version && !ids.length) {
+  } else if (command === "attach" && o.kb && o.page && o.preview && o.sources && o.artifact && o.version && !ids.length) {
     const preview = readFileSync(o.preview);
     const from = JSON.parse(readFileSync(o.sources, "utf8"));
     const current = answer(call([["asset_list", { concept_id: o.page }]], o)[0]) ?? [];

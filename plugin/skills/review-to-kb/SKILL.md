@@ -40,9 +40,9 @@ If nothing is a decision or a constraint, say so and stop.
 
 ## 3. Find the place
 
-1. `search` for the artifact ID. A hit in an `Origin:` line means this review was already recorded: patch that page. A hit under
-   `## Artifacts` only says where the artifact is shown (`kb-to-artifact` wrote it): the pages it was made from, listed there, are the
-   first candidates for step 2.
+1. `search` for the artifact ID. A hit in an `Origin:` line means this review was already recorded: patch that page. A page of
+   type `Artifact`, or a hit under `## Artifacts`, only says where the artifact is (`kb-to-artifact` wrote it): the pages it was made
+   from, listed there, are the first candidates for step 2.
 2. `search` the subject, and read the page that owns it. Prefer patching it; create a `Decision` only when the
    choice deserves its own page. One page per decision, not per comment.
 3. `map_list` for the map's contract (allowed types, required fields, statuses, templates), and read an
@@ -59,8 +59,10 @@ A Decision states the choice, the reason, the alternatives rejected in the revie
 
     Origin: review of "<artifact name>", <date>, artifact `<artifact ID>`, version `<version ID>`.
 
-Give the version the threads were written on (`versionId` of the thread), not the current one. Add the
-review link only for a team server; a `localhost` or `127.0.0.1` link works on one machine, so leave it out.
+If the artifact has its own page in the KB, link it there: `[[<ID of the Artifact page>]]`, so that the decision and the
+artifact are connected in the graph. Give the version the threads were written on (`versionId` of the thread), not the current one. Add the
+review link only for a team server and only when the artifact has no page of its own; a `localhost` or `127.0.0.1` link works on one
+machine, so leave it out.
 Never copy a link that carries a token. Name people by role unless the user wants names.
 
 **Write nothing until the user agrees.** If they agree to part of it, write that part.
