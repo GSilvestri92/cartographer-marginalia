@@ -1,8 +1,7 @@
 // Ties an artifact on Artifact Server to the KB pages it was made from. No dependencies. See ../SKILL.md.
 import { readFileSync, writeFileSync } from "node:fs";
 import { extname } from "node:path";
-import { pathToFileURL } from "node:url";
-import { assetPath, call, readPages, safeId } from "../../kb-to-review/scripts/render.mjs";
+import { assetPath, call, isMain, readPages, safeId } from "../../kb-to-review/scripts/render.mjs";
 
 const USAGE = `usage: artifact.mjs sources --kb <kb> --out <file.json> [--provider <client> | --url <server>] <id> [<id> ...]
        artifact.mjs attach --kb <kb> --page <id> --preview <image> --sources <file.json>
@@ -15,7 +14,8 @@ export const sources = (kb, pages) => ({
 });
 
 /**
- * The two asset_write calls of an attachment. `current` is what asset_list says of the page, `previous` the
+ * The two asset_write calls of an attachment, the record first: when the preview then fails, the same command
+ * finds the record of the same version and goes on, without --replace. `current` is what asset_list says of the page, `previous` the
  * record already there, if any. Without a name the page is the artifact's own; with one, it is a page that shows several.
  */
 export function attachment(o, preview, from, current, previous) {
@@ -26,9 +26,10 @@ export function attachment(o, preview, from, current, previous) {
   if (from?.schema !== 1 || from.kb !== o.kb || !from.pages?.length) throw new Error(`${o.sources} was not written by "artifact.mjs sources" for the KB ${o.kb}`);
   if (previous && previous.artifact !== o.artifact) throw new Error(`${o.page} shows the artifact ${previous.artifact}, not ${o.artifact}: use another page${o.name ? " or another --name" : ""}`);
   const record = `${JSON.stringify({ ...from, artifact: o.artifact, version: o.version }, null, 2)}\n`;
-  return [[image, preview.toString("base64"), "base64"], [recordPath(o), record, "text"]].map(([path, content, encoding]) => {
+  const again = previous?.version === o.version;
+  return [[recordPath(o), record, "text"], [image, preview.toString("base64"), "base64"]].map(([path, content, encoding]) => {
     const old = current.find((a) => a.path === path);
-    if (old && !o.replace) throw new Error(`${o.page} already has ${path}: use --replace for a new version of the same artifact, or another page`);
+    if (old && !o.replace && !again) throw new Error(`${o.page} already has ${path}: use --replace for a new version of the same artifact, or another page`);
     return { concept_id: o.page, path, content, encoding, reason: `Artifact ${o.artifact}`, ...(old ? { if_match: old.sha256 } : {}) };
   });
 }
@@ -69,14 +70,18 @@ function main([command, ...argv]) {
     const from = JSON.parse(readFileSync(o.sources, "utf8"));
     const current = answer(call([["asset_list", { concept_id: o.page }]], o)[0]) ?? [];
     const path = recordPath(o);
-    const previous = o.replace && current.some((a) => a.path === path)
+    const previous = current.some((a) => a.path === path)
       ? JSON.parse(answer(call([["asset_read", { concept_id: o.page, path, encoding: "text" }]], o)[0]).content) : undefined;
     const writes = attachment(o, preview, from, current, previous);
-    const written = call(writes.map((w) => ["asset_write", w]), o).map((l) => answer(l).path);
+    const written = writes.map((w, i) => {
+      try { return answer(call([["asset_write", w]], o)[0]).path; } catch (e) {
+        throw new Error(i ? `${writes[0].path} is written, ${w.path} is not: ${e.message}. Once that is fixed, run the same command again` : e.message);
+      }
+    });
     console.log(JSON.stringify({ written, stale: stalePreviews(o, current) }));
   } else throw new Error(USAGE);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exitCode = 1; }
 }

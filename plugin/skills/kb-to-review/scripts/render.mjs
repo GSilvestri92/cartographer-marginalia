@@ -1,13 +1,17 @@
 // Renders Cartographer pages as static HTML for a review. No dependencies, no scripts in the output,
 // nothing loaded from the network. Everything that comes from a page is escaped.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-export const safeId = (id) => id.split("/").every((p) => NAME.test(p));
+/** An ID that stays inside its folder on every system. Older pages can have accents, spaces or a leading underscore. */
+export const safeId = (id) => !id.startsWith("-") && id.split("/").every((p) =>
+  p && !/^[.\s]|[.\s]$|[<>:"\\|?*\u0000-\u001f\u007f]/.test(p) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p));
+/** Whether this file is the program being run, also through a link to its folder. */
+export const isMain = (url) => Boolean(process.argv[1]) && url === pathToFileURL(realpathSync(process.argv[1])).href;
 const fileOf = (kb, id) => `${kb}/${id}.html`;
 
 // The image types the Atlas shows. An SVG in <img> runs no script.
@@ -179,8 +183,10 @@ export function build(kb, pages, images = {}) {
   for (const p of pages) {
     if (!p?.id || !safeId(p.id)) throw new Error(`invalid page ID: ${p?.id}`);
     if (typeof p.body !== "string" || !p.content_hash) throw new Error(`${p.id}: not a whole page (no body or content_hash)`);
-    if (ids.has(p.id)) throw new Error(`${p.id}: listed twice`);
-    ids.add(p.id);
+    // Two IDs that differ only in case are one file on Windows and macOS.
+    const file = p.id.normalize("NFC").toLowerCase();
+    if (ids.has(file)) throw new Error(`${p.id}: listed twice`);
+    ids.add(file);
   }
   const titles = new Map(pages.map((p) => [p.id, p.frontmatter?.title || p.id]));
   const files = new Map();
@@ -269,6 +275,6 @@ function main(argv) {
   console.log([...files.keys()].join("\n"));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exitCode = 1; }
 }
