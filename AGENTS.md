@@ -2,7 +2,7 @@
 
 Plugin Cartographer che collega la KB alle revisioni su Artifact Server: dai commenti alla KB, e dalla KB ai commenti.
 
-Stato: la versione 0.1.0 è provata in locale. Non è ancora installata: vedi «Da provare» in `docs/spec.md`.
+Stato: la versione 0.2.0 è provata in locale. Cosa resta da provare è in `docs/spec.md`.
 
 ## Prima di lavorare
 
@@ -14,6 +14,7 @@ Stato: la versione 0.1.0 è provata in locale. Non è ancora installata: vedi «
 
 - `plugin/`: solo ciò che Cartographer installa, con `cartographer-plugin.yaml` alla sua radice. Ogni file qui dentro entra nel digest e obbliga a riapprovare il plugin.
 - `plugin/skills/kb-to-review/scripts/render.mjs`: converte le pagine in HTML, senza dipendenze.
+- `plugin/skills/marginalia-setup/scripts/setup.mjs`: installa, collega e rimuove Artifact Server, senza dipendenze.
 - `dev/`: test. Fuori dal digest.
 - `docs/`, `AGENTS.md`: fuori dal digest.
 
@@ -26,10 +27,10 @@ cartographer plugin validate plugin
 Lanciala dopo ogni modifica a `plugin/`. È offline e non installa nulla.
 
 ```powershell
-node --test dev/render.test.mjs
+node --test dev/render.test.mjs dev/setup.test.mjs
 ```
 
-Lanciala dopo ogni modifica a `render.mjs`.
+Lanciala dopo ogni modifica a uno script. Per provare `setup.mjs` senza toccare la configurazione vera, imposta `HOME` e `USERPROFILE` su una cartella temporanea.
 
 ## Regole
 
@@ -39,6 +40,8 @@ Lanciala dopo ogni modifica a `render.mjs`.
 - `render.mjs` fa l'escape di tutto ciò che viene da una pagina e non produce script né link tra le pagine.
 - Il percorso `<kb>/<id>.html` è il contratto che riporta un commento alla sua pagina: non cambiarlo senza una nuova versione.
 - Prova le scritture su una KB temporanea, mai su quella vera.
+- La versione di Artifact Server è fissata in `RELEASE`, con URL, dimensione e SHA-256. Si cambia solo dopo aver rifatto le prove di `docs/spec.md`.
+- `setup.mjs` non tocca mai una voce MCP che non ha creato e non cancella mai `~/.artifact-server`.
 - Mai chiavi o token nei file.
 - Fine riga LF: il digest dipende dai byte.
 - Documentazione in italiano; manifest, codice e skill in inglese.

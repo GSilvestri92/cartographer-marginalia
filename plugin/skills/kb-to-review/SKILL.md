@@ -8,8 +8,8 @@ description: Use when someone wants people to review Cartographer KB pages on Ar
 Part A publishes pages. Part B turns the comments into corrections. The KB stays the source of truth: the
 published HTML is a copy for reading and commenting, never edited by hand.
 
-Needs the Artifact Server and Cartographer MCP tools. Part A also needs Node.js 20+ and the `cartographer`
-command.
+Needs the Artifact Server and Cartographer MCP tools. If `artifact_*` is missing, offer the `marginalia-setup` skill
+and stop. Part A also needs Node.js 20+ and the `cartographer` command.
 
 ## A. Publish
 
@@ -25,19 +25,20 @@ command.
    `<client>` is the name Cartographer has for this agent (`claude`, `codex`, ...). The script reads the pages
    itself, so do not retype them. It writes `<kb>/<id>.html` per page, and `index.html` when there is more than one: **the path is how a
    comment finds its page again**, so never rename the files.
-4. **Publish** with the `artifactserver` CLI:
+4. **Publish.** On a server that `marginalia-setup` installed on this machine:
 
-       artifactserver publish <dir> --name "<title>" --entry <index.html or the only page> --tag kb-review
+       node "<skill dir>/../marginalia-setup/scripts/setup.mjs" cli publish <dir> --name "<title>" --entry <index.html or the only page> --tag kb-review
 
-   For the server on this machine add `--data "<home>/.artifact-server"`: the default is a folder of that name in
-   the current directory, not in the home. For a team server use `--profile <name>`. Add `--project` when there is
-   more than one. For a new round on the same
-   artifact, use `--artifact <artifact ID> --expected-version <current version ID>` instead of `--name`,
-   `--entry` and `--tag`. Without the CLI, use the MCP upload tools (`artifact_create_upload`,
+   With the `artifactserver` command, the same arguments after `artifactserver publish`, plus `--profile <name>` for a team
+   server, or `--data "<home>/.artifact-server"` for one on this machine (the default is a folder in the current
+   directory, not in the home). Add `--project` when there is more than one. For a new round on the same artifact, use `--artifact <artifact ID> --expected-version <current version ID>` instead of `--name`,
+   `--entry` and `--tag`. Without either command, use the MCP upload tools (`artifact_create_upload`,
    `artifact_commit_upload`).
 5. Give the user one link per page: `links.review` plus `&path=<kb>/<id>.html`, URL-encoded
    (`&path=ops-kb%2Fops%2Fbackup.html`). It opens that page ready for comments. The pages do not link to each
    other on purpose: a link followed inside the review window leaves it blank.
+   A link to a server on this machine works only here, and only until that server restarts: then take a new one from
+   `artifact_get`.
 
 ## B. Apply the comments
 

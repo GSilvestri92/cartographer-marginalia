@@ -1,6 +1,6 @@
 schema: 2
 name: marginalia
-version: 0.1.0
+version: 0.2.0
 display_name: Marginalia
 description: Publishes KB pages to Artifact Server for review, and turns finished reviews into KB knowledge.
 cartographer: ">=0.33.0"
