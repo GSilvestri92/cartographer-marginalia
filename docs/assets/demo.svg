@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="t d">
+<title id="t">How Marginalia works</title>
+<desc id="d">A knowledge base page says backups are kept 30 days. It is published for review, a reviewer comments that legal needs 90 days, the agent proposes the change, the user approves, and the page in the knowledge base now says 90 days.</desc>
+<style>
+text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px;fill:#2b2f36}
+.w{font-size:12.5px;fill:#6b7280}.h{font-size:19px;font-weight:700}.b{font-weight:700}.m{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:13px}
+.c{fill:#fff;stroke:#dcd6c8;stroke-width:1.5}.l{fill:#e9e5da}.on{fill:#fff}
+.k{fill:none;stroke:#b45309;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+/* The unanimated state is the finished story, for viewers that ask for reduced motion. */
+#old{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+#a1,#s2,#hl,#c1,#c2,#a2,#s3,#btn,#ok,#a3,#new,#old{animation:16s linear infinite both}
+#a1{animation-name:a1}#s2{animation-name:s2}#hl{animation-name:hl}#c1{animation-name:c1}#c2{animation-name:c2}
+#a2{animation-name:a2}#s3{animation-name:s3}#btn{animation-name:btn}#ok{animation-name:ok}#a3{animation-name:a3}
+#new{animation-name:nw}#old{animation-name:od}
+}
+@keyframes a1{0%,6%{opacity:0}9%,97%{opacity:1}100%{opacity:0}}
+@keyframes s2{0%,9%{opacity:0}13%,97%{opacity:1}100%{opacity:0}}
+@keyframes hl{0%,19%{opacity:0}22%,97%{opacity:1}100%{opacity:0}}
+@keyframes c1{0%,22%{opacity:0}26%,97%{opacity:1}100%{opacity:0}}
+@keyframes c2{0%,33%{opacity:0}37%,97%{opacity:1}100%{opacity:0}}
+@keyframes a2{0%,43%{opacity:0}46%,97%{opacity:1}100%{opacity:0}}
+@keyframes s3{0%,46%{opacity:0}50%,97%{opacity:1}100%{opacity:0}}
+@keyframes btn{0%,62%{opacity:1}64%,97%{opacity:0}100%{opacity:0}}
+@keyframes ok{0%,62%{opacity:0}64%,97%{opacity:1}100%{opacity:0}}
+@keyframes a3{0%,67%{opacity:0}70%,97%{opacity:1}100%{opacity:0}}
+@keyframes nw{0%,71%{opacity:0}74%,97%{opacity:1}100%{opacity:0}}
+@keyframes od{0%,71%{opacity:1}74%,97%{opacity:0}100%{opacity:1}}
+</style>
+<rect width="1000" height="500" rx="16" fill="#f6f2e8"/>
+
+<g><!-- 1: the KB -->
+<circle cx="41" cy="42" r="13" fill="#0b5c8a"/><text x="41" y="47" text-anchor="middle" class="on b">1</text>
+<text x="63" y="48" class="b">Cartographer KB</text>
+<rect x="28" y="70" width="270" height="290" rx="10" class="c"/>
+<text x="48" y="100" class="w">ops/backup · Runbook</text>
+<text x="48" y="134" class="h">Nightly backup</text>
+<rect x="48" y="154" width="220" height="8" rx="4" class="l"/><rect x="48" y="171" width="180" height="8" rx="4" class="l"/>
+<text x="48" y="214">Backups are kept</text>
+<g id="old"><text x="169" y="214" class="b">30 days</text></g>
+<g id="new"><rect x="164" y="196" width="66" height="25" rx="5" fill="#d1f0dc"/><text x="169" y="214" class="b">90 days</text>
+<path d="M50 325l6 6 11-13" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="76" y="330" style="fill:#15803d" class="b">Page updated</text></g>
+<rect x="48" y="238" width="220" height="8" rx="4" class="l"/><rect x="48" y="255" width="200" height="8" rx="4" class="l"/><rect x="48" y="272" width="130" height="8" rx="4" class="l"/>
+</g>
+
+<g id="a1"><path class="k" d="M308 205h34m-9-8 9 8-9 8"/></g>
+
+<g id="s2"><!-- 2: the review -->
+<circle cx="367" cy="42" r="13" fill="#b45309"/><text x="367" y="47" text-anchor="middle" class="on b">2</text>
+<text x="389" y="48" class="b">Review on Artifact Server</text>
+<rect x="354" y="70" width="290" height="290" rx="10" class="c"/>
+<path d="M354 96V80a10 10 0 0 1 10-10h270a10 10 0 0 1 10 10v16z" fill="#efe9da"/>
+<circle cx="370" cy="83" r="4" fill="#d6cdb8"/><circle cx="384" cy="83" r="4" fill="#d6cdb8"/><circle cx="398" cy="83" r="4" fill="#d6cdb8"/>
+<text x="374" y="126" class="h">Nightly backup</text>
+<g id="hl"><rect x="490" y="142" width="66" height="25" rx="5" fill="#fde68a"/></g>
+<text x="374" y="160">Backups are kept</text><text x="495" y="160" class="b">30 days</text>
+<g id="c1"><rect x="374" y="188" width="250" height="66" rx="10" fill="#fff7dc" stroke="#e9c46a"/><path d="M512 189l11-13 11 13z" fill="#fff7dc" stroke="#e9c46a"/><path d="M513 190h20" stroke="#fff7dc" stroke-width="3"/>
+<text x="388" y="211" class="w">Reviewer</text><text x="388" y="236">Legal needs 90 days here.</text></g>
+<g id="c2"><rect x="398" y="268" width="226" height="66" rx="10" fill="#eef4f8" stroke="#bcd3e0"/><text x="412" y="291" class="w">Page owner</text><text x="412" y="316">Confirmed, let's fix it.</text></g>
+</g>
+
+<g id="a2"><path class="k" d="M654 205h34m-9-8 9 8-9 8"/></g>
+
+<g id="s3"><!-- 3: the proposal -->
+<circle cx="713" cy="42" r="13" fill="#15803d"/><text x="713" y="47" text-anchor="middle" class="on b">3</text>
+<text x="735" y="48" class="b">Your agent proposes</text>
+<rect x="700" y="70" width="272" height="290" rx="10" class="c"/>
+<text x="718" y="100" class="w">Proposed edit · ops/backup</text>
+<rect x="718" y="116" width="236" height="32" rx="5" fill="#fde2e1"/><text x="728" y="137" class="m">- kept **30 days**</text>
+<rect x="718" y="152" width="236" height="32" rx="5" fill="#d1f0dc"/><text x="728" y="173" class="m">+ kept **90 days**</text>
+<text x="718" y="222">Write this to the KB?</text>
+<text x="718" y="244" class="w">Nothing changes until you say yes.</text>
+<g id="btn"><rect x="718" y="272" width="236" height="42" rx="8" fill="#2b2f36"/><text x="836" y="298" text-anchor="middle" class="on b">Yes, apply it</text></g>
+<g id="ok"><rect x="718" y="272" width="236" height="42" rx="8" fill="#15803d"/><text x="836" y="298" text-anchor="middle" class="on b">Approved</text></g>
+</g>
+
+<g id="a3"><path class="k" d="M836 372v42a12 12 0 0 1-12 12H175a12 12 0 0 1-12-12v-40m-8 9 8-9 8 9"/>
+<rect x="365" y="410" width="270" height="32" fill="#f6f2e8"/><text x="500" y="431" text-anchor="middle" class="b">The fix lands back in the KB</text></g>
+<text x="500" y="480" text-anchor="middle" class="w">Illustration with example data</text>
+</svg>
