@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentEnv, claudeEntry, teamUrl, unpack } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
+import { agentEnv, claudeEntry, teamUrl, unpack, patiently } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
 
 const script = fileURLToPath(new URL("../plugin/skills/marginalia-setup/scripts/setup.mjs", import.meta.url));
 const temp = (t) => { const d = mkdtempSync(join(tmpdir(), "marginalia-")); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
@@ -64,4 +64,13 @@ test("an entry the user added is never taken for ours", () => {
 test("only an https /mcp address without credentials is a team server", () => {
   assert.equal(teamUrl("https://a.example.com/mcp"), "https://a.example.com/mcp");
   for (const u of ["http://a.example.com/mcp", "https://u:p@a.example.com/mcp", "https://a.example.com/", "https://a.example.com/mcp?token=1", "--x"]) assert.throws(() => teamUrl(u));
+});
+test("a rename that Windows refuses for a moment is tried again", async () => {
+  let n = 0;
+  const busy = (code) => () => { if (++n < 3) throw Object.assign(new Error(code), { code }); return "done"; };
+  assert.equal(await patiently(busy("EPERM"), [1, 1, 1]), "done");
+  n = 0;
+  await assert.rejects(patiently(busy("ENOENT"), [1, 1, 1]), /ENOENT/);
+  n = -9;
+  await assert.rejects(patiently(busy("EBUSY"), [1]), /EBUSY/);
 });

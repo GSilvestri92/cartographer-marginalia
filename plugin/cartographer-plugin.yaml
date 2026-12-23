@@ -1,8 +1,8 @@
 schema: 2
 name: marginalia
-version: 0.2.0
+version: 0.3.0
 display_name: Marginalia
-description: Publishes KB pages to Artifact Server for review, and turns finished reviews into KB knowledge.
+description: Interactive artifacts and reviews for your KB, powered by Artifact Server.
 cartographer: ">=0.33.0"
 components:
   client:

@@ -1,8 +1,8 @@
 # cartographer-marginalia
 
-Plugin Cartographer che collega la KB alle revisioni su Artifact Server: dai commenti alla KB, e dalla KB ai commenti.
+Plugin Cartographer che collega la KB ad Artifact Server: artefatti interattivi dalle pagine, revisioni delle pagine, e decisioni dai commenti alla KB.
 
-Stato: la versione 0.2.0 è provata in locale. Cosa resta da provare è in `docs/spec.md`.
+Stato: la versione 0.3.0 è provata in locale. Cosa resta da provare è in `docs/spec.md`.
 
 ## Prima di lavorare
 
@@ -13,10 +13,11 @@ Stato: la versione 0.2.0 è provata in locale. Cosa resta da provare è in `docs
 ## Struttura
 
 - `plugin/`: solo ciò che Cartographer installa, con `cartographer-plugin.yaml` alla sua radice. Ogni file qui dentro entra nel digest e obbliga a riapprovare il plugin.
-- `plugin/skills/kb-to-review/scripts/render.mjs`: converte le pagine in HTML, senza dipendenze.
+- `plugin/skills/kb-to-review/scripts/render.mjs`: converte le pagine in HTML, senza dipendenze. Le sue funzioni di lettura servono anche ad `artifact.mjs`.
+- `plugin/skills/kb-to-artifact/scripts/artifact.mjs`: registra le pagine di origine di un artefatto e allega l'anteprima alla pagina della KB. È l'unico script che scrive nella KB.
 - `plugin/skills/marginalia-setup/scripts/setup.mjs`: installa, collega e rimuove Artifact Server, senza dipendenze.
 - `dev/`: test. Fuori dal digest.
-- `docs/`, `AGENTS.md`: fuori dal digest. `docs/assets/demo.svg` è la demo animata del README.
+- `docs/`, `AGENTS.md`: fuori dal digest. `docs/assets/` contiene la demo animata e la schermata del README.
 
 ## Comandi
 
@@ -27,7 +28,7 @@ cartographer plugin validate plugin
 Lanciala dopo ogni modifica a `plugin/`. È offline e non installa nulla.
 
 ```powershell
-node --test dev/render.test.mjs dev/setup.test.mjs
+node --test dev/render.test.mjs dev/setup.test.mjs dev/artifact.test.mjs
 ```
 
 Lanciala dopo ogni modifica a uno script. Per provare `setup.mjs` senza toccare la configurazione vera, imposta `HOME` e `USERPROFILE` su una cartella temporanea.
