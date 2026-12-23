@@ -1,11 +1,11 @@
 ---
 name: marginalia-setup
-description: Use to set up, check, update or remove Artifact Server for the Marginalia skills ("set up Marginalia", "install Artifact Server", "connect our team's Artifact Server", "remove Artifact Server"), or when kb-to-review or review-to-kb find that the Artifact Server tools (artifact_*, comment_*) are missing.
+description: Use to set up, check, update or remove Artifact Server for the Marginalia skills ("set up Marginalia", "install Artifact Server", "connect our team's Artifact Server", "remove Artifact Server"), or when kb-to-artifact, kb-to-review or review-to-kb find that the Artifact Server tools (artifact_*, comment_*) are missing.
 ---
 
 # Set up Marginalia
 
-`kb-to-review` and `review-to-kb` need Artifact Server. This skill connects the user's agent to one: on this
+`kb-to-artifact`, `kb-to-review` and `review-to-kb` need Artifact Server. This skill connects the user's agent to one: on this
 machine, or their team's. The script is `<skill dir>/scripts/setup.mjs`, where `<skill dir>` is the folder of this
 file. It prints JSON, or an error on stderr with exit code 1.
 

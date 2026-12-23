@@ -40,7 +40,9 @@ If nothing is a decision or a constraint, say so and stop.
 
 ## 3. Find the place
 
-1. `search` for the artifact ID. A hit means this review was already recorded: patch that page.
+1. `search` for the artifact ID. A hit in an `Origin:` line means this review was already recorded: patch that page. A hit under
+   `## Artifacts` only says where the artifact is shown (`kb-to-artifact` wrote it): the pages it was made from, listed there, are the
+   first candidates for step 2.
 2. `search` the subject, and read the page that owns it. Prefer patching it; create a `Decision` only when the
    choice deserves its own page. One page per decision, not per comment.
 3. `map_list` for the map's contract (allowed types, required fields, statuses, templates), and read an
