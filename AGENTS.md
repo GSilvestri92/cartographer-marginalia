@@ -2,7 +2,7 @@
 
 Cartographer plugin that connects the KB to Artifact Server: interactive artifacts made from pages, reviews of pages, and decisions brought from the comments to the KB.
 
-Status: version 0.4.0 has been tested locally, the fixes in 0.4.1 only by the automated tests. What is left to test is in `docs/spec.md`.
+Status: version 0.4.0 has been tested locally, the fixes to `setup.mjs` in 0.4.1 only by the automated tests. What is left to test is in `docs/spec.md`.
 
 ## Before you start
 
@@ -31,7 +31,7 @@ Run it after every change to `plugin/`. It works offline and installs nothing.
 node --test dev/render.test.mjs dev/setup.test.mjs dev/artifact.test.mjs
 ```
 
-Run it after every change to a script. To try `setup.mjs` without touching the real configuration, set `HOME` and `USERPROFILE` to a temporary folder.
+Run it after every change to a script. GitHub Actions runs it too, on Windows, Linux and macOS (`.github/workflows/test.yml`), but not `plugin validate`, which needs Cartographer. To try `setup.mjs` without touching the real configuration, set `HOME` and `USERPROFILE` to a temporary folder.
 
 ## Rules
 
