@@ -99,7 +99,7 @@ Ask your agent to **"Remove Artifact Server"** before you remove the plugin. You
 
 ## 🚧 Status
 
-Version 0.4.0 has been tested step by step with a local Artifact Server and a temporary KB, on Windows. Of the fixes in 0.4.1 and 0.4.2, those to setup have automated tests only. An agent following the skills on its own has not been tested yet. Neither have setup on macOS and Linux, setup with Codex, Cursor and VS Code, and team servers. The [specification](docs/spec.md) has the full list.
+Version 0.4.2 has been tested step by step with a local Artifact Server and a temporary KB, on Windows. An agent following the skills on its own has not been tested yet. Neither have setup on macOS and Linux, setup with Codex, Cursor and VS Code, and team servers. The [specification](docs/spec.md) has the full list.
 
 ## 📚 Documentation
 
