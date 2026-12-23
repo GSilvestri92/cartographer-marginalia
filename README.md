@@ -103,8 +103,8 @@ Version 0.4.0 has been tested step by step with a local Artifact Server and a te
 
 ## 📚 Documentation
 
-- [Specification](docs/spec.md) (in Italian): requirements, verified constraints, what is left to test.
-- [AGENTS.md](AGENTS.md) (in Italian): rules and commands for agents working on this repository.
+- [Specification](docs/spec.md): requirements, verified constraints, what is left to test.
+- [AGENTS.md](AGENTS.md): rules and commands for agents working on this repository.
 
 ## 📄 License
 
