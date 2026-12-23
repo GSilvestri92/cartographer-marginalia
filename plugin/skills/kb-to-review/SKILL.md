@@ -17,14 +17,16 @@ and stop. Part A also needs Node.js 20+ and the `cartographer` command.
    review in a sitting, about ten pages.
 2. **Check and agree.** Read the pages for credentials, personal data and internal addresses. Tell the user
    which pages go to which server and project, who will be able to open them, and anything sensitive you
-   found. **Wait for their yes.** Never use `--public` unless they ask for it in those words.
+   found. Images attached to the pages are published too, so look at them. **Wait for their yes.** Never use
+   `--public` unless they ask for it in those words.
 3. **Render** into an empty folder outside the KB. `<skill dir>` is the folder of this file:
 
        node "<skill dir>/scripts/render.mjs" --kb <kb> --out <empty dir> --provider <client> <id> [<id> ...]
 
    `<client>` is the name Cartographer has for this agent (`claude`, `codex`, ...). The script reads the pages
    itself, so do not retype them. It writes `<kb>/<id>.html` per page, and `index.html` when there is more than one: **the path is how a
-   comment finds its page again**, so never rename the files.
+   comment finds its page again**, so never rename the files. Images attached to a page are embedded in it; any other image becomes text,
+   and the script lists the attached ones it could not read: tell the user.
 4. **Publish.** On a server that `marginalia-setup` installed on this machine:
 
        node "<skill dir>/../marginalia-setup/scripts/setup.mjs" cli publish <dir> --name "<title>" --entry <index.html or the only page> --tag kb-review

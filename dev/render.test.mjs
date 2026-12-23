@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { build, markdown } from "../plugin/skills/kb-to-review/scripts/render.mjs";
+import { assetPath, build, imagesOf, markdown } from "../plugin/skills/kb-to-review/scripts/render.mjs";
 
 const link = (id, label) => `<a>${label || id}</a>`;
 const page = (id, body, frontmatter = {}) => ({ id, body, frontmatter, content_hash: "h".repeat(64) });
@@ -41,4 +41,18 @@ test("IDs that leave the folder, duplicates and partial pages are refused", () =
   assert.throws(() => build("..", [page("x", "")]));
   assert.throws(() => build("k", [page("x", ""), page("x", "")]));
   assert.throws(() => build("k", [{ id: "x" }]));
+});
+test("images of the page are embedded, all others stay text", () => {
+  const body = "![Flow <b>](img/flow.svg) ![x](./a%20b.PNG) ![gone](no.png) ![web](https://x.y/z.png) [![in](c.png)](https://x.y/)\n\n```\n![code](code.png)\n```";
+  assert.deepEqual(imagesOf({ body }), ["img/flow.svg", "a b.PNG", "no.png", "c.png"]);
+  const h = build("k", [page("m/a", body)], { "m/a": { "img/flow.svg": "QQ==", "a b.PNG": "Qg==", "c.png": "Qw==" } }).get("k/m/a.html");
+  assert.match(h, /<img src="data:image\/svg\+xml;base64,QQ==" alt="Flow &#60;b&#62;">/);
+  assert.match(h, /<img src="data:image\/png;base64,Qg=="/);
+  assert.match(h, /<a href="https:&#?[^>]*><img|<a href="https:\/\/x\.y\/" rel="noreferrer"><img/);
+  assert.match(h, /gone <span class="ref">/);
+  assert.equal(h.match(/<img/g).length, 3);
+});
+test("an image outside its page, or not an image, is not read", () => {
+  for (const u of ["../b/x.png", "/x.png", "a/../../x.png", "%2e%2e/x.png", "..\\x.png", "data:image/png;base64,QQ==", "https://x.y/z.png", "x.html", "x", "%"]) assert.equal(assetPath(u), null, u);
+  assert.equal(assetPath("a/../x.png"), "x.png");
 });

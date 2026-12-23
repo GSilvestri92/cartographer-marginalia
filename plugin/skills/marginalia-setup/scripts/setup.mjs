@@ -173,6 +173,15 @@ function status(p) {
   };
 }
 
+/** Windows refuses to rename a folder while another program, often an antivirus, has a file in it open. */
+export async function patiently(action, waits = [250, 500, 1000, 2000, 4000, 8000]) {
+  for (const ms of waits) {
+    try { return action(); } catch (e) { if (!["EPERM", "EACCES", "EBUSY"].includes(e.code)) throw e; }
+    await new Promise((r) => setTimeout(r, ms));
+  }
+  return action();
+}
+
 async function install(p, archive) {
   if (!nodeOk()) throw new Error(`Artifact Server ${RELEASE.version} needs Node.js ${MIN_NODE.join(".")} or newer; this is ${process.versions.node}`);
   if (versionOf(p.main) === RELEASE.version) return { installed: p.program, already: true };
@@ -192,10 +201,10 @@ async function install(p, archive) {
     const files = unpack(gunzipSync(gz), staging);
     const got = versionOf(join(staging, "dist", "cli", "main.js"));
     if (got !== RELEASE.version) throw new Error(`the unpacked program does not start (version: ${got})`);
-    renameSync(staging, p.program);
+    await patiently(() => renameSync(staging, p.program));
     return { installed: p.program, already: false, files };
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
