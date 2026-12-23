@@ -15,21 +15,31 @@ export const sources = (kb, pages) => ({
 });
 
 /**
- * The two asset_write calls of an attachment. `current` is what asset_list says of the page.
- * Without a name the page is the artifact's own; with one, it is a page that shows several.
+ * The two asset_write calls of an attachment. `current` is what asset_list says of the page, `previous` the
+ * record already there, if any. Without a name the page is the artifact's own; with one, it is a page that shows several.
  */
-export function attachment(o, preview, from, current) {
+export function attachment(o, preview, from, current, previous) {
   if (o.name !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(o.name)) throw new Error(`--name must be lower case letters, digits and hyphens: ${o.name}`);
   const image = `${o.name ? `artifacts/${o.name}` : "preview"}${extname(o.preview).toLowerCase()}`;
   if (!assetPath(image)) throw new Error(`${o.preview} is not an image the Atlas shows (png, jpg, gif, webp, avif, svg)`);
   if (preview.length > MAX) throw new Error(`${o.preview} is ${(preview.length / 1048576).toFixed(1)} MB: a preview stays in the history of the KB, keep it under 2 MB`);
   if (from?.schema !== 1 || from.kb !== o.kb || !from.pages?.length) throw new Error(`${o.sources} was not written by "artifact.mjs sources" for the KB ${o.kb}`);
+  if (previous && previous.artifact !== o.artifact) throw new Error(`${o.page} shows the artifact ${previous.artifact}, not ${o.artifact}: use another page${o.name ? " or another --name" : ""}`);
   const record = `${JSON.stringify({ ...from, artifact: o.artifact, version: o.version }, null, 2)}\n`;
-  return [[image, preview.toString("base64"), "base64"], [o.name ? `artifacts/${o.name}.json` : "origin.json", record, "text"]].map(([path, content, encoding]) => {
+  return [[image, preview.toString("base64"), "base64"], [recordPath(o), record, "text"]].map(([path, content, encoding]) => {
     const old = current.find((a) => a.path === path);
     if (old && !o.replace) throw new Error(`${o.page} already has ${path}: use --replace for a new version of the same artifact, or another page`);
     return { concept_id: o.page, path, content, encoding, reason: `Artifact ${o.artifact}`, ...(old ? { if_match: old.sha256 } : {}) };
   });
+}
+
+const recordPath = (o) => (o.name ? `artifacts/${o.name}.json` : "origin.json");
+
+/** Previews of the same artifact in another format: the page may still show one, so they are reported, not deleted. */
+export function stalePreviews(o, current) {
+  const stem = o.name ? `artifacts/${o.name}` : "preview";
+  const now = `${stem}${extname(o.preview).toLowerCase()}`;
+  return current.map((a) => a.path).filter((p) => p !== now && assetPath(p) && p.slice(0, -extname(p).length) === stem);
 }
 
 /** The JSON a tool answered, or its error. */
@@ -58,8 +68,12 @@ function main([command, ...argv]) {
     const preview = readFileSync(o.preview);
     const from = JSON.parse(readFileSync(o.sources, "utf8"));
     const current = answer(call([["asset_list", { concept_id: o.page }]], o)[0]) ?? [];
-    const writes = attachment(o, preview, from, current);
-    console.log(JSON.stringify(call(writes.map((w) => ["asset_write", w]), o).map((l) => answer(l).path)));
+    const path = recordPath(o);
+    const previous = o.replace && current.some((a) => a.path === path)
+      ? JSON.parse(answer(call([["asset_read", { concept_id: o.page, path, encoding: "text" }]], o)[0]).content) : undefined;
+    const writes = attachment(o, preview, from, current, previous);
+    const written = call(writes.map((w) => ["asset_write", w]), o).map((l) => answer(l).path);
+    console.log(JSON.stringify({ written, stale: stalePreviews(o, current) }));
   } else throw new Error(USAGE);
 }
 
