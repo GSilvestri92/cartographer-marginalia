@@ -44,6 +44,7 @@ With Artifact Server 0.2.0 and Cartographer 0.33.0 and 0.33.1, on 2026-12-23:
 
 ## To be tested
 
+- The fixes in 0.4.1 with an Artifact Server and a temporary KB: `attach --replace`, `remove`, the start lock.
 - The skills used by an agent on its own, including with a hostile comment.
 - `marginalia-setup` on macOS and Linux, and with Codex, Cursor and VS Code.
 - Updating from one version of Artifact Server to the next.

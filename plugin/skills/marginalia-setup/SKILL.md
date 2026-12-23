@@ -70,7 +70,8 @@ browser asks. Then they can repeat their request.
 ## Remove or update
 
 - **Remove:** tell the user what goes (the MCP entry of each connected agent, the running server, `program.path`), wait for a
-  yes, then run `setup.mjs remove`. It keeps `dataKept`, which holds their pages and comments: say where it is, and never delete it
+  yes, then run `setup.mjs remove`. `unchecked` lists agents whose entry it could not look at, because the program or the agent's
+  command does not run: tell the user to look for an `artifact-server` entry there. It keeps `dataKept`, which holds their pages and comments: say where it is, and never delete it
   unless they ask for exactly that. A team entry is removed with `claude mcp remove --scope user artifact-server`.
 - **Update:** the version is pinned by the plugin, so a new one comes with a new version of Marginalia. After it, say
   what will happen (step 3), then on a yes: `setup.mjs stop`, copy the data folder (Artifact Server upgrades its data and
