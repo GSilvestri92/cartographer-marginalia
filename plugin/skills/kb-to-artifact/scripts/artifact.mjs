@@ -1,7 +1,8 @@
 // Ties an artifact on Artifact Server to the KB pages it was made from. No dependencies. See ../SKILL.md.
 import { readFileSync, writeFileSync } from "node:fs";
 import { extname } from "node:path";
-import { assetPath, call, isMain, readPages, safeId } from "../../kb-to-review/scripts/render.mjs";
+import { answer, call, readPages } from "../../kb-to-review/scripts/cartographer.mjs";
+import { assetPath, isMain, safeId } from "../../kb-to-review/scripts/render.mjs";
 
 const USAGE = `usage: artifact.mjs sources --kb <kb> --out <file.json> [--provider <client> | --url <server>] <id> [<id> ...]
        artifact.mjs attach --kb <kb> --page <id> --preview <image> --sources <file.json>
@@ -41,13 +42,6 @@ export function stalePreviews(o, current) {
   const stem = o.name ? `artifacts/${o.name}` : "preview";
   const now = `${stem}${extname(o.preview).toLowerCase()}`;
   return current.map((a) => a.path).filter((p) => p !== now && assetPath(p) && p.slice(0, -extname(p).length) === stem);
-}
-
-/** The JSON a tool answered, or its error. */
-function answer(line) {
-  const v = JSON.parse(line);
-  if (!v.ok) throw new Error(v.error?.message ?? `unexpected answer from cartographer: ${line.slice(0, 300)}`);
-  return JSON.parse(v.result.content[0].text);
 }
 
 function main([command, ...argv]) {
