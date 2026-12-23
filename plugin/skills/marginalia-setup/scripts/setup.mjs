@@ -1,0 +1,298 @@
+// Installs one pinned release of Artifact Server for the current user and connects it to an agent.
+// No dependencies. Prints JSON. See ../SKILL.md: the user agrees before `install`, `connect`, `team`, `stop` and `remove`.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
+
+export const RELEASE = {
+  version: "0.2.0",
+  url: "https://github.com/plannotator/artifact-server/releases/download/v0.2.0/artifact-server-0.2.0-node.tar.gz",
+  size: 34544287,
+  sha256: "ec9e12dd4438d844fb7300627ab2f62467df5c47b6bd5bb1db59f4c57b62031f",
+};
+const MIN_NODE = [24, 12];
+const CLIENTS = ["claude", "codex", "cursor", "vscode"];
+
+const nodeOk = () => {
+  const [a, b] = process.versions.node.split(".").map(Number);
+  return a > MIN_NODE[0] || (a === MIN_NODE[0] && b >= MIN_NODE[1]);
+};
+const places = (o) => {
+  const root = resolve(o.root ?? join(homedir(), ".marginalia", "artifact-server"));
+  const program = join(root, RELEASE.version);
+  return { root, program, main: join(program, "dist", "cli", "main.js"), data: resolve(o.data ?? join(homedir(), ".artifact-server")) };
+};
+
+/**
+ * Unpacks a tar whose entries all live in one top folder, without that folder.
+ * Hard links become copies: the release has more links to one file than NTFS allows.
+ */
+export function unpack(tar, dest) {
+  const root = resolve(dest);
+  const text = (b) => { const n = b.indexOf(0); return b.toString("utf8", 0, n < 0 ? b.length : n); };
+  const at = (name) => {
+    const parts = name.split("/").filter((p) => p && p !== ".");
+    if (/^[/\\]|^[A-Za-z]:/.test(name) || parts.some((p) => p === ".." || /[\\:]/.test(p))) throw new Error(`unsafe path in the archive: ${name}`);
+    const path = resolve(root, ...parts.slice(1));
+    if (path !== root && !path.startsWith(root + sep)) throw new Error(`unsafe path in the archive: ${name}`);
+    return path;
+  };
+  let long = {};
+  let files = 0;
+  let pos = 0;
+  while (pos + 512 <= tar.length) {
+    const h = tar.subarray(pos, pos + 512);
+    if (h.every((b) => b === 0)) return files;
+    const sum = h.reduce((s, b, i) => s + (i >= 148 && i < 156 ? 32 : b), 0);
+    if (sum !== parseInt(text(h.subarray(148, 156)).trim(), 8)) throw new Error("damaged archive");
+    const size = parseInt(text(h.subarray(124, 136)).trim() || "0", 8);
+    if (!Number.isSafeInteger(size) || pos + 512 + size > tar.length) throw new Error("damaged archive");
+    const body = tar.subarray(pos + 512, pos + 512 + size);
+    pos += 512 + Math.ceil(size / 512) * 512;
+    const type = String.fromCharCode(h[156] || 48);
+    if (type === "g") continue;
+    if (type === "x") {
+      for (let i = 0; i < body.length;) {
+        const space = body.indexOf(32, i);
+        const len = Number(body.toString("latin1", i, space));
+        if (space < 0 || !(len > 0)) throw new Error("damaged archive");
+        const rec = body.toString("utf8", space + 1, i + len - 1);
+        const eq = rec.indexOf("=");
+        if (rec.slice(0, eq) === "path") long.path = rec.slice(eq + 1);
+        if (rec.slice(0, eq) === "linkpath") long.link = rec.slice(eq + 1);
+        if (rec.slice(0, eq) === "size") throw new Error("unsupported archive");
+        i += len;
+      }
+      continue;
+    }
+    if (type === "L") { long.path = text(body); continue; }
+    if (type === "K") { long.link = text(body); continue; }
+    const prefix = text(h.subarray(257, 263)) === "ustar" ? text(h.subarray(345, 500)) : "";
+    const path = at(long.path ?? (prefix ? `${prefix}/` : "") + text(h.subarray(0, 100)));
+    const link = long.link ?? text(h.subarray(157, 257));
+    long = {};
+    if (type === "5") { mkdirSync(path, { recursive: true }); continue; }
+    if (type !== "0" && type !== "1") throw new Error(`unsupported entry type ${type} in the archive`);
+    mkdirSync(dirname(path), { recursive: true });
+    if (type === "1") copyFileSync(at(link), path);
+    else writeFileSync(path, body);
+    if (process.platform !== "win32" && parseInt(text(h.subarray(100, 108)), 8) & 0o100) chmodSync(path, 0o755);
+    files++;
+  }
+  throw new Error("damaged archive");
+}
+
+const run = (main, args, env) => {
+  const r = spawnSync(process.execPath, [main, ...args], { encoding: "utf8", env: env ?? process.env, windowsHide: true, timeout: 90_000 });
+  if (r.error) throw r.error;
+  return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+};
+const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
+const versionOf = (main) => (existsSync(main) ? run(main, ["--version"]).out : null);
+
+/** Agents running in a desktop app are often not on PATH; Claude Code tells its children where it is. */
+export function agentEnv(env = process.env) {
+  const exe = env.CLAUDE_CODE_EXECPATH;
+  if (!exe || !/^claude(\.exe)?$/i.test(basename(exe)) || !existsSync(exe)) return env;
+  const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+  return { ...env, [key]: [env[key], dirname(exe)].filter(Boolean).join(delimiter) };
+}
+
+function claude(args) {
+  const r = spawnSync("claude", args, { encoding: "utf8", env: agentEnv(), windowsHide: true, timeout: 60_000 });
+  if (r.error) throw new Error(`cannot run claude: ${r.error.message}`);
+  return { code: r.status, out: `${r.stdout}\n${r.stderr}`.trim() };
+}
+
+/** What `claude mcp get` says about our entry: "none", "ours" (it runs a program under root) or "other". */
+export function claudeEntry(code, out, root) {
+  if (code !== 0) {
+    if (/^No MCP server named/m.test(out)) return "none";
+    throw new Error(`cannot read the MCP configuration of Claude Code: ${out}`);
+  }
+  const user = /^\s*Scope: User config/m.test(out);
+  const args = out.match(/^\s*Args: (.*)$/m)?.[1] ?? "";
+  return user && args.startsWith(root + sep) ? "ours" : "other";
+}
+const claudeState = (p) => { const r = claude(["mcp", "get", "artifact-server"]); return claudeEntry(r.code, r.out, p.root); };
+
+// Artifact Server 0.2.0 has its own `connect claude`, which does not understand the answers of current Claude Code.
+function connectClaude(p) {
+  const state = claudeState(p);
+  if (state === "other") throw new Error("Claude Code already has an unmanaged artifact-server entry: left as it is");
+  if (state === "ours") disconnectClaude();
+  const r = claude(["mcp", "add", "--transport", "stdio", "--scope", "user", "artifact-server", "--", process.execPath, p.main, "mcp", "--data", p.data]);
+  if (r.code !== 0) throw new Error(r.out);
+}
+function disconnectClaude() {
+  const r = claude(["mcp", "remove", "--scope", "user", "artifact-server"]);
+  if (r.code !== 0) throw new Error(`could not disconnect claude, nothing removed: ${r.out}`);
+}
+
+/** Starts the bridge as an agent would, which starts the server, and counts the tools it offers. */
+function countTools(p) {
+  return new Promise((done, fail) => {
+    const child = spawn(process.execPath, [p.main, "mcp", "--data", p.data], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    const end = (f, v) => { clearTimeout(timer); child.stdin.end(); child.kill(); f(v); };
+    const timer = setTimeout(() => end(fail, new Error("Artifact Server did not answer within 30 seconds")), 30_000);
+    const send = (m) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+    child.on("error", (e) => end(fail, e));
+    child.on("exit", (code) => end(fail, new Error(`Artifact Server stopped (exit ${code})`)));
+    child.stdin.on("error", () => {});
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      text += d;
+      const lines = text.split("\n");
+      text = lines.pop();
+      for (const m of lines.map(json)) {
+        if (m?.error) end(fail, new Error(m.error.message));
+        else if (m?.id === 1) { send({ method: "notifications/initialized" }); send({ id: 2, method: "tools/list", params: {} }); }
+        else if (m?.id === 2) end(done, m.result.tools.length);
+      }
+    });
+    send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "marginalia-setup", version: "1" } } });
+  });
+}
+
+function status(p) {
+  const version = versionOf(p.main);
+  const doctor = version ? json(run(p.main, ["doctor", "--data", p.data], agentEnv()).out) : null;
+  return {
+    pinned: RELEASE,
+    node: { version: process.versions.node, needed: `>=${MIN_NODE.join(".")}`, ok: nodeOk() },
+    program: { path: p.program, version, installed: version === RELEASE.version },
+    data: { path: p.data, exists: existsSync(p.data) },
+    running: doctor?.service?.reachable ?? false,
+    clients: Object.fromEntries((doctor?.clients ?? []).map((c) => [c.client, c.client === "claude" && c.installed
+      ? claudeState(p) : !c.installed ? "not found" : c.managed ? "ours" : "none"])),
+    cli: version ? [process.execPath, p.main] : null,
+  };
+}
+
+async function install(p, archive) {
+  if (!nodeOk()) throw new Error(`Artifact Server ${RELEASE.version} needs Node.js ${MIN_NODE.join(".")} or newer; this is ${process.versions.node}`);
+  if (versionOf(p.main) === RELEASE.version) return { installed: p.program, already: true };
+  if (existsSync(p.program)) throw new Error(`${p.program} exists but does not work: check it, then run remove`);
+  let gz;
+  if (archive) gz = readFileSync(archive);
+  else {
+    const res = await fetch(RELEASE.url, { signal: AbortSignal.timeout(600_000) });
+    if (!res.ok) throw new Error(`download failed: HTTP ${res.status}`);
+    gz = Buffer.from(await res.arrayBuffer());
+  }
+  const sha = createHash("sha256").update(gz).digest("hex");
+  if (sha !== RELEASE.sha256) throw new Error(`checksum mismatch, nothing installed: expected ${RELEASE.sha256}, got ${sha}`);
+  const staging = `${p.program}.partial-${process.pid}`;
+  mkdirSync(p.root, { recursive: true });
+  try {
+    const files = unpack(gunzipSync(gz), staging);
+    const got = versionOf(join(staging, "dist", "cli", "main.js"));
+    if (got !== RELEASE.version) throw new Error(`the unpacked program does not start (version: ${got})`);
+    renameSync(staging, p.program);
+    return { installed: p.program, already: false, files };
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+async function connect(p, client) {
+  if (!CLIENTS.includes(client)) throw new Error(`choose a client: ${CLIENTS.join(", ")}`);
+  if (versionOf(p.main) !== RELEASE.version) throw new Error("not installed: run install first");
+  if (client === "claude") connectClaude(p);
+  else {
+    const r = run(p.main, ["connect", client, "--data", p.data], agentEnv());
+    if (r.code !== 0) throw new Error(r.err || r.out || "connect failed");
+  }
+  return { connected: client, tools: await countTools(p) };
+}
+
+/** The MCP address of a team server, or an error. */
+export function teamUrl(text) {
+  const u = new URL(text);
+  if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash || u.pathname !== "/mcp") throw new Error("the address must be https://<host>/mcp");
+  return u.href;
+}
+
+function team(client, address) {
+  if (client !== "claude" && client !== "codex") throw new Error("team supports claude and codex; add the address in the settings of other agents");
+  const url = teamUrl(address);
+  const args = client === "claude"
+    ? ["mcp", "add", "--transport", "http", "--scope", "user", "artifact-server", url]
+    : ["mcp", "add", "artifact-server", "--url", url];
+  const r = spawnSync(client, args, { encoding: "utf8", env: agentEnv(), windowsHide: true, timeout: 60_000 });
+  if (r.error) throw new Error(`cannot run ${client}: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(r.stderr.trim() || r.stdout.trim());
+  return { connected: client, server: url };
+}
+
+async function stop(p) {
+  const record = json(existsSync(join(p.data, "local-service.json")) ? readFileSync(join(p.data, "local-service.json"), "utf8") : "");
+  if (!record?.pid || !record.origin) return false;
+  // Only a process that still answers as Artifact Server is ours: a PID may have been reused.
+  const healthy = await fetch(new URL("/health", record.origin), { signal: AbortSignal.timeout(2000) })
+    .then(async (r) => r.ok && (await r.json()).status === "ok").catch(() => false);
+  if (!healthy) return false;
+  process.kill(record.pid);
+  for (let i = 0; i < 50; i++) {
+    try { process.kill(record.pid, 0); } catch { return true; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`the server (process ${record.pid}) did not stop`);
+}
+
+async function remove(p) {
+  const disconnected = [];
+  if (versionOf(p.main)) {
+    const doctor = json(run(p.main, ["doctor", "--data", p.data], agentEnv()).out);
+    const claudeFound = doctor?.clients?.some((c) => c.client === "claude" && c.installed);
+    if (claudeFound && claudeState(p) === "ours") { disconnectClaude(); disconnected.push("claude"); }
+    for (const c of doctor?.clients?.filter((c) => c.managed) ?? []) {
+      const r = run(p.main, ["disconnect", c.client, "--data", p.data], agentEnv());
+      if (r.code !== 0) throw new Error(`could not disconnect ${c.client}, nothing removed: ${r.err || r.out}`);
+      disconnected.push(c.client);
+    }
+  }
+  const stopped = await stop(p);
+  const existed = existsSync(p.program);
+  rmSync(p.program, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  return { disconnected, stopped, removed: existed ? p.program : null, dataKept: existsSync(p.data) ? p.data : null };
+}
+
+/** Runs the installed CLI, on the local server unless told otherwise, for example `cli publish <path>`. */
+async function cli(p, args) {
+  if (!versionOf(p.main)) throw new Error("not installed: run install first");
+  const own = args.some((a) => /^--(data|server|profile|token-file)(=|$)/.test(a));
+  if (!own) await countTools(p); // starts the server when it is not running
+  const child = spawn(process.execPath, [p.main, ...args, ...(own ? [] : ["--data", p.data])], { stdio: "inherit" });
+  child.on("exit", (code) => { process.exitCode = code ?? 1; });
+}
+
+async function main(argv) {
+  const o = {};
+  const args = [];
+  const command = argv[0];
+  // Everything after `cli` belongs to Artifact Server.
+  const own = command === "cli" ? [] : argv.slice(1);
+  for (let i = 0; i < own.length; i++) {
+    const m = own[i].match(/^--(root|data|archive)$/);
+    if (m && own[i + 1]) o[m[1]] = own[++i];
+    else if (own[i].startsWith("--")) throw new Error(`unknown or incomplete option ${own[i]}`);
+    else args.push(own[i]);
+  }
+  const p = places(o);
+  const out = {
+    status: () => status(p), install: () => install(p, o.archive), connect: () => connect(p, args[0]),
+    team: () => team(args[0], args[1]), stop: async () => ({ stopped: await stop(p) }), remove: () => remove(p),
+  }[command];
+  if (command === "cli") return cli(p, argv.slice(1));
+  if (!out) throw new Error("usage: setup.mjs status | install | connect <client> | team <client> <https://host/mcp> | stop | remove | cli <artifactserver arguments>");
+  console.log(JSON.stringify(await out(), null, 2));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1; });
+}

@@ -8,8 +8,8 @@ description: Use when a review on Artifact Server is finished and its outcome sh
 The review holds the reasons; the KB should keep them. Most comments ("bigger button") are fixes to
 the artifact and do not belong in the KB.
 
-Needs the Artifact Server MCP tools (`artifact_*`, `comment_*`) and the Cartographer ones. If either is
-missing, say which and stop.
+Needs the Artifact Server MCP tools (`artifact_*`, `comment_*`) and the Cartographer ones. If the
+first are missing, offer the `marginalia-setup` skill and stop; if the second are, say so and stop.
 
 ## 1. Read the review
 
