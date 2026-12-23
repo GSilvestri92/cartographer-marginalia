@@ -12,7 +12,8 @@ Needs the Artifact Server and Cartographer MCP tools. If `artifact_*` is missing
 and stop. Also needs Node.js 20+ and the `cartographer` command. `<skill dir>` is the folder of this file, `<client>`
 the name Cartographer has for this agent (`claude`, `codex`, ...), `<work>` an empty folder outside the KB.
 
-For an artifact that already exists, skip steps 2 to 4: ask which pages it comes from, and run the command of step 1 on them.
+For an artifact that already exists, skip steps 2 and 4: ask which pages it comes from, and run the command of step 1 on them.
+Step 3 still applies: nothing is published, but the KB page needs the user's yes before step 5.
 
 ## 1. Read the pages
 
@@ -52,7 +53,8 @@ On a server that `marginalia-setup` installed on this machine:
     node "<skill dir>/../marginalia-setup/scripts/setup.mjs" cli publish "<work>/site" --name "<title>" --entry index.html --tag kb-artifact --review-mode interact
 
 With the `artifactserver` command, the same arguments after `artifactserver publish`, plus `--profile <name>` for a team
-server. For a new version, `--artifact <artifact ID> --expected-version <current version ID>` instead of `--name`, `--entry`,
+server, or `--data "<home>/.artifact-server"` for one on this machine (the default is a folder in the current directory, not in
+the home). For a new version, `--artifact <artifact ID> --expected-version <current version ID>` instead of `--name`, `--entry`,
 `--tag` and `--review-mode`. Without either command, use the MCP upload tools (`artifact_create_upload`,
 `artifact_commit_upload`).
 
@@ -109,5 +111,6 @@ If a step here fails after publishing, say that the artifact is online and what 
 - **Open:** the link on the page. If it does not answer, take the artifact ID from the page, then `artifact_get`, which also starts the
   server on this machine, and give `current.links.review`.
 - **Update:** steps 1 to 4 again, with the new-version arguments of step 4. Then `attach` with `--replace`, and one `concept_patch` with the
-  version, the date and the sources that changed. The link stays the same. Comments stay with the version they were written on:
+  version, the date and the sources that changed. If `attach` lists a preview under `stale`, the new one has another format: change
+  the image in the same patch, then delete the old file with `asset_delete`. The link stays the same. Comments stay with the version they were written on:
   offer `review-to-kb` first if some are open.

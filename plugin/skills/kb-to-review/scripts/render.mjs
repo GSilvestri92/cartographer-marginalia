@@ -23,31 +23,36 @@ export function assetPath(url) {
 
 export function inline(text, link, image) {
   const kept = [];
-  const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
+  // A fragment that is done, and the text it came from: an attribute takes the text, never the HTML.
+  const keep = (html, source) => `\u0000${kept.push({ html, source: plain(source) }) - 1}\u0000`;
+  const plain = (t) => t?.replace(/\u0000(\d+)\u0000/g, (_, n) => kept[n].source);
   let s = text.replace(/\u0000/g, "");
-  s = s.replace(/(`+)(.+?)\1(?!`)/g, (_, _t, c) => keep(`<code>${esc(c.trim())}</code>`));
-  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => keep(link(id.trim(), label)));
+  // Escapes and code together, left to right: an escaped backtick opens no code, and code has no escapes.
+  s = s.replace(/\\([!-/:-@[-`{}~])|(`+)(.+?)\2(?!`)/g, (all, char, _t, c) => (char ? keep(esc(char), char) : keep(`<code>${esc(c.trim())}</code>`, all)));
+  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (all, id, label) => keep(link(plain(id).trim(), plain(label)), all));
   const ref = (label, url) => /^https?:\/\//i.test(url)
     ? `<a href="${esc(url)}" rel="noreferrer">${esc(label || url)}</a>`
     : `${esc(label)} <span class="ref">(${esc(url)})</span>`;
   // Images first: one can be the label of a link.
-  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt, url) => {
-    const src = image?.(url);
-    return keep(src ? `<img src="${esc(src)}" alt="${esc(alt)}">` : ref(alt, url));
+  s = s.replace(/!\[([^\]]*)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\)/g, (all, alt, url) => {
+    const src = image?.(plain(url));
+    return keep(src ? `<img src="${esc(src)}" alt="${esc(plain(alt))}">` : ref(alt, plain(url)), all);
   });
-  s = s.replace(/\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, url) => keep(ref(label, url)));
+  s = s.replace(/\[([^\]]*)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\)/g, (all, label, url) => keep(ref(label, plain(url)), all));
   s = esc(s)
     .replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^\w*])\*(?=[^\s*])([^*]+?)\*(?![\w*])/g, "$1<em>$2</em>")
     .replace(/(^|[^\w])_(?=[^\s_])([^_]+?)_(?!\w)/g, "$1<em>$2</em>");
   // Kept fragments can hold others (code inside a link label).
-  for (let i = 0; i < 5 && s.includes("\u0000"); i++) s = s.replace(/\u0000(\d+)\u0000/g, (_, n) => kept[n]);
+  for (let i = 0; i < 5 && s.includes("\u0000"); i++) s = s.replace(/\u0000(\d+)\u0000/g, (_, n) => kept[n].html);
   return s;
 }
 
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-const FENCE = /^\s*(`{3,}|~{3,})\s*(\S*)/;
-const HEAD = /^(#{1,6})\s+(.*?)\s*#*$/;
+// Backticks after the opening ones make it code inside a line, not a block.
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/;
+// Closing hashes need a space before them: "C#" keeps its own.
+const HEAD = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 

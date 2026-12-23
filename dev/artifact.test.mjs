@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attachment, sources } from "../plugin/skills/kb-to-artifact/scripts/artifact.mjs";
+import { attachment, sources, stalePreviews } from "../plugin/skills/kb-to-artifact/scripts/artifact.mjs";
 
 const from = sources("kb1", [{ id: "m/a", frontmatter: { title: "A" }, content_hash: "h1" }, { id: "m/b", content_hash: "h2" }]);
 const o = { kb: "kb1", page: "m/a", name: "sales", preview: "C:/x/Shot.PNG", sources: "s.json", artifact: "art_1", version: "ver_1" };
@@ -26,6 +26,16 @@ test("an existing preview is replaced only when asked, against the version read"
   const [a, b] = attachment({ ...o, replace: true }, image, from, current);
   assert.equal(a.if_match, "old");
   assert.ok(!("if_match" in b));
+});
+test("the record of another artifact is not replaced", () => {
+  const current = [{ path: "artifacts/sales.png", sha256: "a" }, { path: "artifacts/sales.json", sha256: "b" }];
+  assert.throws(() => attachment({ ...o, replace: true }, image, from, current, { artifact: "art_2" }), /art_2, not art_1/);
+  assert.deepEqual(attachment({ ...o, replace: true }, image, from, current, { artifact: "art_1" }).map((a) => a.if_match), ["a", "b"]);
+});
+test("a preview left in another format is reported", () => {
+  const current = ["preview.png", "preview.svg", "origin.json", "preview-2.png", "artifacts/sales.svg", "artifacts/sales.json"].map((path) => ({ path }));
+  assert.deepEqual(stalePreviews({ preview: "n.svg" }, current), ["preview.png"]);
+  assert.deepEqual(stalePreviews(o, current), ["artifacts/sales.svg"]);
 });
 test("bad names, files that are not images, large previews and foreign sources are refused", () => {
   assert.throws(() => attachment({ ...o, name: "../x" }, image, from, []), /--name/);

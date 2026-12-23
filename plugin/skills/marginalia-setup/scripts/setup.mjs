@@ -2,7 +2,7 @@
 // No dependencies. Prints JSON. See ../SKILL.md: the user agrees before `install`, `connect`, `team`, `stop` and `remove`.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
@@ -105,11 +105,32 @@ export function agentEnv(env = process.env) {
   return { ...env, [key]: [env[key], dirname(exe)].filter(Boolean).join(delimiter) };
 }
 
-function claude(args) {
-  const r = spawnSync("claude", args, { encoding: "utf8", env: agentEnv(), windowsHide: true, timeout: 60_000 });
-  if (r.error) throw new Error(`cannot run claude: ${r.error.message}`);
+/**
+ * How to start an agent's command. On Windows npm installs a .cmd, which only cmd.exe can run: every argument is quoted,
+ * and the characters that cmd.exe reads inside quotes too are refused.
+ */
+export function agentCommand(name, args, env, platform = process.platform) {
+  if (platform !== "win32") return { file: name, args, options: {} };
+  const path = env[Object.keys(env).find((k) => k.toUpperCase() === "PATH")] ?? "";
+  const file = path.split(";").map((d) => d.replace(/"/g, "").trim()).filter(Boolean)
+    .flatMap((d) => [join(d, `${name}.exe`), join(d, `${name}.cmd`)]).find((f) => existsSync(f));
+  if (!file) return { file: name, args, options: {} };
+  if (file.endsWith(".exe")) return { file, args, options: {} };
+  const line = [file, ...args].map((a) => {
+    if (/["%\r\n]/.test(a)) throw new Error(`cannot pass this to ${file}: ${a}`);
+    return `"${a.replace(/\\+$/, "$&$&")}"`;
+  }).join(" ");
+  return { file: env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", `"${line}"`], options: { windowsVerbatimArguments: true } };
+}
+
+function runAgent(name, args) {
+  const env = agentEnv();
+  const c = agentCommand(name, args, env);
+  const r = spawnSync(c.file, c.args, { encoding: "utf8", env, windowsHide: true, timeout: 60_000, ...c.options });
+  if (r.error) throw Object.assign(new Error(`cannot run ${name}: ${r.error.message}`), { code: r.error.code });
   return { code: r.status, out: `${r.stdout}\n${r.stderr}`.trim() };
 }
+const claude = (args) => runAgent("claude", args);
 
 /** What `claude mcp get` says about our entry: "none", "ours" (it runs a program under root) or "other". */
 export function claudeEntry(code, out, root) {
@@ -147,6 +168,21 @@ export const portFree = (port) => new Promise((done) => {
   s.listen(port, "127.0.0.1", () => s.close(() => done(true)));
 });
 
+/** Takes the start lock. One whose process is gone, or that is older than any start can last, was left by a crash. */
+export function takeLock(lock) {
+  for (let i = 0; i < 2; i++) {
+    try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); return true; } catch (e) { if (e.code !== "EEXIST") return false; }
+    try {
+      const pid = Number(readFileSync(lock, "utf8").trim());
+      let gone = Date.now() - statSync(lock).mtimeMs > 600_000;
+      if (!gone && Number.isSafeInteger(pid) && pid > 0) try { process.kill(pid, 0); } catch (e) { gone = e.code === "ESRCH"; }
+      if (!gone) return false;
+      rmSync(lock, { force: true });
+    } catch (e) { if (e.code !== "ENOENT") return false; }
+  }
+  return false;
+}
+
 /**
  * Starts the server on PORT unless it runs already, the way the bridge of Artifact Server 0.2.0 does on a random port:
  * same lock file, same hidden --managed option. When it cannot, the bridge starts it on a random port.
@@ -155,7 +191,7 @@ export async function ensure(p, port = PORT) {
   if (await healthy(recordOf(p)) || !(await portFree(port))) return;
   mkdirSync(p.data, { recursive: true, mode: 0o700 });
   const lock = join(p.data, "local-service-start.lock");
-  try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); } catch { return; } // another agent is starting it
+  if (!takeLock(lock)) return; // another agent is starting it
   try {
     if (await healthy(recordOf(p))) return;
     const log = openSync(join(p.data, "local-service.log"), "a", 0o600);
@@ -278,9 +314,8 @@ function team(client, address) {
   const args = client === "claude"
     ? ["mcp", "add", "--transport", "http", "--scope", "user", "artifact-server", url]
     : ["mcp", "add", "artifact-server", "--url", url];
-  const r = spawnSync(client, args, { encoding: "utf8", env: agentEnv(), windowsHide: true, timeout: 60_000 });
-  if (r.error) throw new Error(`cannot run ${client}: ${r.error.message}`);
-  if (r.status !== 0) throw new Error(r.stderr.trim() || r.stdout.trim());
+  const r = runAgent(client, args);
+  if (r.code !== 0) throw new Error(r.out);
   return { connected: client, server: url };
 }
 
@@ -298,21 +333,27 @@ async function stop(p) {
 
 async function remove(p) {
   const disconnected = [];
-  if (versionOf(p.main)) {
-    const doctor = json(run(p.main, ["doctor", "--data", p.data], agentEnv()).out);
-    const claudeFound = doctor?.clients?.some((c) => c.client === "claude" && c.installed);
-    if (claudeFound && claudeState(p) === "ours") { disconnectClaude(); disconnected.push("claude"); }
-    for (const c of doctor?.clients?.filter((c) => c.managed) ?? []) {
-      const r = run(p.main, ["disconnect", c.client, "--data", p.data], agentEnv());
-      if (r.code !== 0) throw new Error(`could not disconnect ${c.client}, nothing removed: ${r.err || r.out}`);
-      disconnected.push(c.client);
-    }
+  // Agents whose entry could not be looked at: it may be left, pointing to a program that is gone.
+  const unchecked = [];
+  const existed = existsSync(p.program);
+  const connected = existsSync(p.launcher); // only `connect claude` writes it
+  const clients = versionOf(p.main) ? json(run(p.main, ["doctor", "--data", p.data], agentEnv()).out)?.clients : null;
+  if (connected || (clients ? clients.some((c) => c.client === "claude" && c.installed) : existed)) {
+    let state;
+    try { state = claudeState(p); } catch (e) { if (e.code !== "ENOENT") throw e; unchecked.push("claude"); }
+    if (state === "ours") { disconnectClaude(); disconnected.push("claude"); }
+  }
+  // Only the program can disconnect the others.
+  if (!clients && (existed || connected)) unchecked.push(...CLIENTS.filter((c) => c !== "claude"));
+  for (const c of clients?.filter((c) => c.managed && !disconnected.includes(c.client)) ?? []) {
+    const r = run(p.main, ["disconnect", c.client, "--data", p.data], agentEnv());
+    if (r.code !== 0) throw new Error(`could not disconnect ${c.client}, nothing removed: ${r.err || r.out}`);
+    disconnected.push(c.client);
   }
   const stopped = await stop(p);
-  const existed = existsSync(p.program);
   rmSync(p.program, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   rmSync(p.launcher, { force: true });
-  return { disconnected, stopped, removed: existed ? p.program : null, dataKept: existsSync(p.data) ? p.data : null };
+  return { disconnected, unchecked, stopped, removed: existed ? p.program : null, dataKept: existsSync(p.data) ? p.data : null };
 }
 
 /** Runs the installed CLI, on the local server unless told otherwise, for example `cli publish <path>`. */

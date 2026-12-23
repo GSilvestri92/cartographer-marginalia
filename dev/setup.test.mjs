@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentEnv, claudeEntry, teamUrl, unpack, patiently, portFree } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
+import { agentCommand, agentEnv, claudeEntry, takeLock, teamUrl, unpack, patiently, portFree } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
 
 const script = fileURLToPath(new URL("../plugin/skills/marginalia-setup/scripts/setup.mjs", import.meta.url));
 const temp = (t) => { const d = mkdtempSync(join(tmpdir(), "marginalia-")); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
@@ -74,6 +74,64 @@ test("a rename that Windows refuses for a moment is tried again", async () => {
   await assert.rejects(patiently(busy("ENOENT"), [1, 1, 1]), /ENOENT/);
   n = -9;
   await assert.rejects(patiently(busy("EBUSY"), [1]), /EBUSY/);
+});
+/** An agent's command that writes its arguments to a file and answers `out`, as npm installs it. */
+function fakeAgent(dir, name, log, out = "") {
+  mkdirSync(dir, { recursive: true });
+  const js = join(dir, `${name}.js`);
+  writeFileSync(js, `require("fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n"); process.stdout.write(${JSON.stringify(out)});`);
+  if (process.platform === "win32") writeFileSync(join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "%~dp0${name}.js" %*\r\n`);
+  else { writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`); chmodSync(join(dir, name), 0o755); }
+}
+/** Runs the script with only `bin` on PATH and its own home, away from the real configuration. */
+const setup = (d, bin, ...args) => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|claude_code_execpath)$/i.test(k)));
+  return spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...env, PATH: bin, HOME: d, USERPROFILE: d } });
+};
+const calls = (log) => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+
+test("an agent that npm installed as a .cmd is run, with its arguments intact", (t) => {
+  const d = temp(t); const bin = join(d, "my bin"); const log = join(d, "log");
+  fakeAgent(bin, "codex", log);
+  const r = setup(d, bin, "team", "codex", "https://a&b.example.com/mcp");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(calls(log), [["mcp", "add", "artifact-server", "--url", "https://a&b.example.com/mcp"]]);
+});
+test("what cmd.exe would expand is refused", (t) => {
+  const d = temp(t); writeFileSync(join(d, "codex.cmd"), "");
+  // The lookup joins with the separator of this system, so this one is only for Windows.
+  if (process.platform !== "win32") return;
+  for (const a of ["%PATH%", 'a"b', "a\nb"]) assert.throws(() => agentCommand("codex", [a], { Path: d }, "win32"), /cannot pass/);
+});
+test("remove disconnects Claude Code when the program is broken, and names what it could not check", (t) => {
+  const d = temp(t); const root = join(d, "root"); const bin = join(d, "bin"); const log = join(d, "log");
+  const main = join(root, "0.2.0", "dist", "cli", "main.js");
+  const broken = () => { mkdirSync(dirname(main), { recursive: true }); writeFileSync(main, "process.exit(1)"); writeFileSync(join(root, "setup.mjs"), ""); };
+  broken();
+  fakeAgent(bin, "claude", log, `artifact-server:\n  Scope: User config\n  Args: ${join(root, "setup.mjs")} bridge\n`);
+  const r = setup(d, bin, "remove", "--root", root, "--data", join(d, "data"));
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual([out.disconnected, out.unchecked], [["claude"], ["codex", "cursor", "vscode"]]);
+  assert.deepEqual(calls(log).map((c) => c[1]), ["get", "remove"]);
+  assert.ok(!existsSync(join(root, "setup.mjs")) && !existsSync(join(root, "0.2.0")));
+  broken();
+  const none = setup(d, join(d, "empty"), "remove", "--root", root, "--data", join(d, "data"));
+  assert.equal(none.status, 0, none.stderr);
+  assert.deepEqual(JSON.parse(none.stdout).unchecked, ["claude", "codex", "cursor", "vscode"]);
+});
+test("a start lock left by a crash is taken, one in use is not", (t) => {
+  const lock = join(temp(t), "lock");
+  assert.equal(takeLock(lock), true);
+  assert.equal(takeLock(lock), false); // this process is alive
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  writeFileSync(lock, `${dead}\n`);
+  assert.equal(takeLock(lock), true);
+  assert.equal(readFileSync(lock, "utf8"), `${process.pid}\n`);
+  writeFileSync(lock, "");
+  assert.equal(takeLock(lock), false);
+  utimesSync(lock, new Date(0), new Date(0));
+  assert.equal(takeLock(lock), true);
 });
 test("a taken port is seen as taken", async () => {
   const s = createServer();
