@@ -16,7 +16,7 @@ Stato: la versione 0.2.0 è provata in locale. Cosa resta da provare è in `docs
 - `plugin/skills/kb-to-review/scripts/render.mjs`: converte le pagine in HTML, senza dipendenze.
 - `plugin/skills/marginalia-setup/scripts/setup.mjs`: installa, collega e rimuove Artifact Server, senza dipendenze.
 - `dev/`: test. Fuori dal digest.
-- `docs/`, `AGENTS.md`: fuori dal digest.
+- `docs/`, `AGENTS.md`: fuori dal digest. `docs/assets/demo.svg` è la demo animata del README.
 
 ## Comandi
 
@@ -44,4 +44,4 @@ Lanciala dopo ogni modifica a uno script. Per provare `setup.mjs` senza toccare 
 - `setup.mjs` non tocca mai una voce MCP che non ha creato e non cancella mai `~/.artifact-server`.
 - Mai chiavi o token nei file.
 - Fine riga LF: il digest dipende dai byte.
-- Documentazione in italiano; manifest, codice e skill in inglese.
+- `README.md` in inglese, il resto della documentazione in italiano; manifest, codice e skill in inglese.
