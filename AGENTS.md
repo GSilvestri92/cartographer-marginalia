@@ -2,7 +2,7 @@
 
 Plugin Cartographer che collega la KB ad Artifact Server: artefatti interattivi dalle pagine, revisioni delle pagine, e decisioni dai commenti alla KB.
 
-Stato: la versione 0.3.0 è provata in locale. Cosa resta da provare è in `docs/spec.md`.
+Stato: la versione 0.4.0 è provata in locale. Cosa resta da provare è in `docs/spec.md`.
 
 ## Prima di lavorare
 
@@ -14,8 +14,8 @@ Stato: la versione 0.3.0 è provata in locale. Cosa resta da provare è in `docs
 
 - `plugin/`: solo ciò che Cartographer installa, con `cartographer-plugin.yaml` alla sua radice. Ogni file qui dentro entra nel digest e obbliga a riapprovare il plugin.
 - `plugin/skills/kb-to-review/scripts/render.mjs`: converte le pagine in HTML, senza dipendenze. Le sue funzioni di lettura servono anche ad `artifact.mjs`.
-- `plugin/skills/kb-to-artifact/scripts/artifact.mjs`: registra le pagine di origine di un artefatto e allega l'anteprima alla pagina della KB. È l'unico script che scrive nella KB.
-- `plugin/skills/marginalia-setup/scripts/setup.mjs`: installa, collega e rimuove Artifact Server, senza dipendenze.
+- `plugin/skills/kb-to-artifact/scripts/artifact.mjs`: registra le pagine di origine di un artefatto e allega origine e anteprima alla pagina dell'artefatto nella KB. È l'unico script che scrive nella KB.
+- `plugin/skills/marginalia-setup/scripts/setup.mjs`: installa, collega e rimuove Artifact Server, senza dipendenze. `connect claude` ne copia una versione accanto al programma: è il lanciatore (`bridge`) che avvia il server sulla porta fissa.
 - `dev/`: test. Fuori dal digest.
 - `docs/`, `AGENTS.md`: fuori dal digest. `docs/assets/` contiene la demo animata e la schermata del README.
 

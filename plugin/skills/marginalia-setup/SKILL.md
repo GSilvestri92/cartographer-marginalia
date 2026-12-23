@@ -34,7 +34,10 @@ For this machine, take the values from `status`:
 - the download: `pinned.url`, version, size in MB; the checksum is verified before anything is unpacked;
 - the folders: `program.path`, and `data.path` for the published pages;
 - the agent's MCP configuration gets an entry `artifact-server`, for every project of this user;
-- a server that answers only to this machine starts when the agent needs it, and stays on in the background.
+- a server that answers only to this machine starts when the agent needs it, and stays on in the background, on port 43117 when
+  it is free: links kept in the KB then survive a restart. `status` says so in `stableLinks`. With Codex, Cursor or VS Code the server
+  gets a random port if they are the first to start it. When it is false and the port is free, for example after an update of Marginalia
+  from 0.3.0 or earlier, `stop` and then `connect` again, on a yes.
 
 For the team's: only the MCP entry, with that address.
 

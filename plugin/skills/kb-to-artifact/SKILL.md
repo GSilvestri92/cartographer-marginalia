@@ -1,12 +1,12 @@
 ---
 name: kb-to-artifact
-description: Use when someone wants something interactive or visual made from Cartographer KB pages and hosted on Artifact Server ("make a dashboard from these pages", "turn this runbook into an interactive checklist", "build a prototype from this spec"), wants an existing Artifact Server artifact shown on a KB page ("add this artifact to the KB page"), or asks to open or update an artifact a KB page lists. To have people comment on the KB pages themselves use kb-to-review; to save what a review decided use review-to-kb.
+description: Use when someone wants something interactive or visual made from Cartographer KB pages and hosted on Artifact Server ("make a dashboard from these pages", "turn this runbook into an interactive checklist", "build a prototype from this spec"), wants an existing Artifact Server artifact linked in the KB ("add this artifact to the KB"), or asks to open or update an artifact the KB lists. To have people comment on the KB pages themselves use kb-to-review; to save what a review decided use review-to-kb.
 ---
 
 # An artifact made from KB pages
 
-Artifact Server hosts the interactive page and its comments. The KB keeps what it is, where it is and which pages it
-was made from, with a preview image. Interactive HTML never goes into the KB.
+Artifact Server hosts the interactive page and its comments. In the KB it has a page of its own, a node linked
+to the pages it was made from, with a preview and the link that opens it. Interactive HTML never goes into the KB.
 
 Needs the Artifact Server and Cartographer MCP tools. If `artifact_*` is missing, offer the `marginalia-setup` skill
 and stop. Also needs Node.js 20+ and the `cartographer` command. `<skill dir>` is the folder of this file, `<client>`
@@ -40,7 +40,7 @@ Open it in a browser if you have one, and try each control.
 Tell the user, in one message:
 - the server and project it goes to, and who will be able to open it;
 - any credential, personal data or internal address in the pages used, and whether it is in the artifact;
-- the KB page that will show it (the one that owns the subject), and the text to be added there.
+- the KB page it will get: its ID, its text, and the pages it links to.
 
 **Publish and write nothing until the user agrees.** They may agree to publish only: then stop after step 4. Never use
 `--public` unless they ask for it in those words.
@@ -58,34 +58,56 @@ server. For a new version, `--artifact <artifact ID> --expected-version <current
 
 Give the user `links.review`. The page opens in **Interact**; to comment on it, they choose **Annotate**.
 
-## 5. Show it on the KB page
+## 5. Give it a page in the KB
 
-1. **Preview.** An image of the page under 2 MB: a screenshot if you have a browser, otherwise a simple SVG you draw
-   of it. Say which one it is. Check that it shows nothing the KB page's readers should not see.
-2. If the page has no folder of its own yet, `concept_expand` it (the ID stays the same). This works for `map/page` IDs only.
-3. Upload the preview and the record of its origin:
+The artifact becomes a page of type `Artifact`, linked to the pages it was made from: a node of the graph like any other.
+The source pages are not changed.
 
-       node "<skill dir>/scripts/artifact.mjs" attach --kb <kb> --page <id> --name <slug> --preview <image> --sources "<work>/sources.json" --artifact <artifact ID> --version <version ID> --provider <client>
+1. **Place.** `search` for the artifact ID: if a page has it already, this is an update (see below). Otherwise use the map of its
+   main source, ID `<map>/<slug>`. `map_list` gives the map's contract: if it does not allow the type `Artifact`, do not
+   change it on your own. Ask the user: add the type to the map, use another map, or show the artifact on an existing page.
+2. **Link.** `links.review` **without its `version` parameter**: `<server>/review?artifact=<ID>&project=<ID>&view=focus`. It always opens
+   the current version. Do not use `links.artifact`, which fails in a browser with no session, nor a link that carries a token.
+   For a server on this machine, run `node "<skill dir>/../marginalia-setup/scripts/setup.mjs" status`: with `stableLinks: true` the link
+   stays good after a restart. With `false` it does not: leave the link out, and say why.
+3. **Page.** One `concept_batch` with a `write` (`index_entry: true`) and an `expand` of the same ID, and a `reason` naming the
+   artifact ID. Frontmatter: `type: Artifact`, `title`, `description`, `resource` (the link, if there is one), and what the map's contract
+   requires. Body, in the language of the KB:
 
-4. `concept_patch` the page, with a `reason` naming the artifact ID. In the page's language, under one `## Artifacts` section:
+       # <title>
 
-       ### <title>
+       ![Preview of <title>](preview.png)
 
-       ![Preview of <title>](artifacts/<slug>.png)
+       **[Open the artifact](<link>)**
 
-       <What it shows, one sentence.> On Artifact Server: artifact `<artifact ID>`, version `<version ID>`, <date>.
-       Made from [[<id>]], [[<id>]] ([record](artifacts/<slug>.json)).
+       <What it shows, one or two sentences.>
 
-   Use the image's own extension. Add a link to the artifact only for a team server: the address of a server on this
-   machine changes when it restarts. Never a link that carries a token.
-5. `gate_check` the page. On `stale_write`, read it again, and show the user the text again if it changed.
+       ## Made from
 
-If a step here fails after publishing, say that the artifact is online and the KB page is not updated.
+       - [[<source page ID>]]
+
+       ## On Artifact Server
+
+       Artifact `<artifact ID>`, version `<version ID>`, <date> ([origin](origin.json)).
+
+   For a server on this machine add, after the link: "Works only on the computer that published it, while Artifact Server runs there."
+4. **Preview.** An image under 2 MB: a screenshot if you have a browser, otherwise a simple SVG you draw of it. Say which one it
+   is, and use its extension in the page. Check that it shows nothing the KB's readers should not see. Then upload it with
+   the record of its origin:
+
+       node "<skill dir>/scripts/artifact.mjs" attach --kb <kb> --page <map>/<slug> --preview <image> --sources "<work>/sources.json" --artifact <artifact ID> --version <version ID> --provider <client>
+
+5. `gate_check` the page, and give the user its ID.
+
+If a step here fails after publishing, say that the artifact is online and what is missing in the KB.
+
+**On an existing page instead**, when the user prefers it: `concept_expand` that page if it has no folder, `attach` with `--page` that page and
+`--name <slug>`, and add the same text under `## Artifacts`, with the files `artifacts/<slug>.png` and `artifacts/<slug>.json`.
 
 ## Open or update one later
 
-- **Open:** take the artifact ID from the page, then `artifact_get` and give `current.links.review`. On this machine, the
-  link is good until the server restarts.
-- **Update:** steps 1 to 5 again, with the new-version arguments of step 4, `--replace` in `attach`, and a patch of the version and
-  date in the entry that is already there. Comments stay with the version they were written on: offer `review-to-kb` first
-  if some are open.
+- **Open:** the link on the page. If it does not answer, take the artifact ID from the page, then `artifact_get`, which also starts the
+  server on this machine, and give `current.links.review`.
+- **Update:** steps 1 to 4 again, with the new-version arguments of step 4. Then `attach` with `--replace`, and one `concept_patch` with the
+  version, the date and the sources that changed. The link stays the same. Comments stay with the version they were written on:
+  offer `review-to-kb` first if some are open.
