@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentCommand, agentEnv, claudeEntry, takeLock, teamUrl, unpack, patiently, portFree } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
+import { agentCommand, agentEnv, claudeEntry, isServer, takeLock, teamUrl, unpack, patiently, portFree } from "../plugin/skills/marginalia-setup/scripts/setup.mjs";
 
 const script = fileURLToPath(new URL("../plugin/skills/marginalia-setup/scripts/setup.mjs", import.meta.url));
 const temp = (t) => { const d = mkdtempSync(join(tmpdir(), "marginalia-")); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
@@ -76,10 +77,10 @@ test("a rename that Windows refuses for a moment is tried again", async () => {
   await assert.rejects(patiently(busy("EBUSY"), [1]), /EBUSY/);
 });
 /** An agent's command that writes its arguments to a file and answers `out`, as npm installs it. */
-function fakeAgent(dir, name, log, out = "") {
+function fakeAgent(dir, name, log, out = "", fails = "") {
   mkdirSync(dir, { recursive: true });
   const js = join(dir, `${name}.js`);
-  writeFileSync(js, `require("fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n"); process.stdout.write(${JSON.stringify(out)});`);
+  writeFileSync(js, `require("fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n"); process.stdout.write(${JSON.stringify(out)}); if (process.argv[3] === ${JSON.stringify(fails)}) process.exitCode = 1;`);
   if (process.platform === "win32") writeFileSync(join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "%~dp0${name}.js" %*\r\n`);
   else { writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`); chmodSync(join(dir, name), 0o755); }
 }
@@ -119,6 +120,63 @@ test("remove disconnects Claude Code when the program is broken, and names what 
   const none = setup(d, join(d, "empty"), "remove", "--root", root, "--data", join(d, "data"));
   assert.equal(none.status, 0, none.stderr);
   assert.deepEqual(JSON.parse(none.stdout).unchecked, ["claude", "codex", "cursor", "vscode"]);
+});
+/** Runs the script without blocking, for a test that answers it from this process. */
+const setupAsync = (d, bin, ...args) => new Promise((done) => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|claude_code_execpath)$/i.test(k)));
+  const c = spawn(process.execPath, [script, ...args], { env: { ...env, PATH: bin, HOME: d, USERPROFILE: d } });
+  let stdout = ""; let stderr = "";
+  c.stdout.on("data", (x) => { stdout += x; }); c.stderr.on("data", (x) => { stderr += x; });
+  c.on("close", (status) => done({ status, stdout, stderr }));
+});
+test("stop ends the server of its data folder, never another program with the recorded PID", async (t) => {
+  const d = temp(t); const data = join(d, "da ta"); mkdirSync(data);
+  const web = createHttp((_, res) => res.end('{"status":"ok"}'));
+  await new Promise((r) => web.listen(0, "127.0.0.1", r)); t.after(() => web.close());
+  const main = join(d, "main.js"); writeFileSync(main, "setInterval(() => {}, 1000)");
+  const start = (...args) => { const c = spawn(process.execPath, [main, ...args], { stdio: "ignore" }); t.after(() => c.kill()); return c; };
+  const stop = async (pid) => {
+    writeFileSync(join(data, "local-service.json"), JSON.stringify({ pid, origin: `http://127.0.0.1:${web.address().port}` }));
+    const r = await setupAsync(d, d, "stop", "--root", join(d, "root"), "--data", data);
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout).stopped;
+  };
+  const other = start("start", "--data", `${data}-2`);
+  const ours = start("start", "--data", data, "--port", "1", "--managed");
+  const ended = new Promise((r) => ours.on("exit", r));
+  assert.equal(await stop(other.pid), false);
+  assert.equal(other.exitCode ?? other.signalCode, null);
+  assert.equal(await stop(ours.pid), true);
+  await ended;
+});
+test("a command line is matched on the whole data folder", () => {
+  const win = 'C:\\node.exe C:\\m\\main.js start --data "C:\\Us er\\Data" --port 1 --managed';
+  assert.ok(isServer(win, "c:\\us er\\data", "win32"));
+  assert.ok(isServer("node /m/main.js start --data /home/u/data --managed", "/home/u/data", "linux"));
+  for (const line of ["", "node /m/main.js start --data /home/u/data2", "node /m/main.js mcp --data /home/u/data", "vim /home/u/data", "node main.js start --data /home/u/Data"]) assert.ok(!isServer(line, "/home/u/data", "linux"), line);
+});
+test("connecting again leaves a right entry alone, and says when a failure leaves none", async (t) => {
+  const d = temp(t); const root = join(d, "root"); const data = join(d, "data"); const bin = join(d, "bin"); const log = join(d, "log");
+  const main = join(root, "0.2.0", "dist", "cli", "main.js"); mkdirSync(dirname(main), { recursive: true });
+  // Answers --version only: connect fails after the entry, which is what is tested here. The record of a server that
+  // answers keeps it from starting one on the real port.
+  const web = createHttp((_, res) => res.end('{"status":"ok"}'));
+  await new Promise((r) => web.listen(0, "127.0.0.1", r)); t.after(() => web.close());
+  mkdirSync(data); writeFileSync(join(data, "local-service.json"), JSON.stringify({ pid: process.pid, origin: `http://127.0.0.1:${web.address().port}` }));
+  writeFileSync(main, 'if (process.argv[2] === "--version") console.log("0.2.0"); else process.exit(3);');
+  const entryOf = (args) => `artifact-server:\n  Scope: User config\n  Command: ${process.execPath}\n  Args: ${args}\n`;
+  const right = `${join(root, "setup.mjs")} bridge --root ${root} --data ${data}`;
+  const connect = () => { rmSync(log, { force: true }); return setupAsync(d, bin, "connect", "claude", "--root", root, "--data", data); };
+
+  fakeAgent(bin, "claude", log, entryOf(right));
+  assert.doesNotMatch((await connect()).stderr, /old entry/);
+  assert.deepEqual(calls(log).map((c) => c[1]), ["get"]);
+  assert.ok(existsSync(join(root, "setup.mjs")));
+  fakeAgent(bin, "claude", log, entryOf(`${right}-old`), "add");
+  const r = await connect();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /old entry is already removed/);
+  assert.deepEqual(calls(log).map((c) => c[1]), ["get", "remove", "add"]);
 });
 test("a start lock left by a crash is taken, one in use is not", (t) => {
   const lock = join(temp(t), "lock");

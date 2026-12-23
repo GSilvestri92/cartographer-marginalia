@@ -54,7 +54,7 @@ command timeout):
 
 The team's:
 
-    node "<skill dir>/scripts/setup.mjs" team <claude|codex> https://<host>/mcp
+    node "<skill dir>/scripts/setup.mjs" team <claude|codex> "https://<host>/mcp"
 
 Other agents: give the user the address, or for this machine the command in `cli` followed by
 `mcp --data <data.path>`, to add as an MCP server in the agent's settings.

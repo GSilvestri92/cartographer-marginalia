@@ -42,10 +42,12 @@ With Artifact Server 0.2.0 and Cartographer 0.33.0 and 0.33.1, on 2026-12-23:
 - On Windows, renaming the unpacked folder can fail with `EPERM` if another program is reading it. `setup.mjs` keeps retrying for about 16 seconds.
 - Pages whose ID has accents, spaces or a leading underscore are published, open with an encoded `&path=`, and show their real path in the comment box.
 - Artifact Server writes its PID in the start lock too, and takes over a lock older than 30 seconds, but then starts on a random port: `setup.mjs` must take over a lock left by a crash first.
+- `/health` does not say which process answers. `setup.mjs stop` therefore reads the command line of the recorded PID, and ends it only if it is the server of that data folder.
 - Plugin scripts cannot reach `localhost` or IP addresses with `permissions.net`, and a plugin page in the Atlas can only call read-only tools. This is why the plugin contains only skills.
 
 ## To be tested
 
+- `setup.mjs stop` and a second `connect claude` of 0.4.3 with a real Artifact Server and Claude Code: the automated tests use stand-ins.
 - The skills used by an agent on its own, including with a hostile comment.
 - `marginalia-setup` on macOS and Linux, and with Codex, Cursor and VS Code.
 - Updating from one version of Artifact Server to the next.
