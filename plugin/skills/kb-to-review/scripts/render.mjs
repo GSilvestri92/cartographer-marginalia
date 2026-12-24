@@ -1,9 +1,9 @@
 // Renders Cartographer pages as static HTML for a review. No dependencies, no scripts in the output,
 // nothing loaded from the network. Everything that comes from a page is escaped.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readImages, readPages } from "./cartographer.mjs";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -218,42 +218,6 @@ ${hasH1 ? "" : `<h1>${esc(title)}</h1>\n`}${markdown(p.body, link, image)}
   return files;
 }
 
-/** Runs tools of one KB in one `cartographer call`; an answer per request, in order. A failed one has `ok: false`. */
-export function call(requests, { provider, url, kb }) {
-  const input = requests.map(([tool, args], id) => JSON.stringify({ tool, arguments: args, id })).join("\n") + "\n";
-  const r = spawnSync("cartographer", ["call", ...(url ? ["--url", url] : ["--provider", provider]), "--kb", kb, "--batch", "-", "--output", "json"], { input, encoding: "utf8", maxBuffer: 512 << 20 });
-  if (r.error) throw new Error(`cannot run cartographer: ${r.error.message}`);
-  const lines = r.stdout.trim().split("\n").filter(Boolean);
-  if (lines.length !== requests.length) throw new Error(`cartographer call failed:\n${r.stderr}\n${r.stdout.slice(0, 2000)}`);
-  return lines;
-}
-
-export const readPages = (ids, o) => call(ids.map((id) => ["concept_read", { id, full: true }]), o).map((l) => parseLine(l));
-
-/** The images of the pages as base64, and those that could not be read. */
-export function readImages(pages, o) {
-  const wanted = pages.flatMap((p) => imagesOf(p).map((path) => ({ id: p.id, path })));
-  const images = {};
-  const missing = [];
-  if (!wanted.length) return { images, missing };
-  call(wanted.map((w) => ["asset_read", { concept_id: w.id, path: w.path, encoding: "base64" }]), o).forEach((line, i) => {
-    const { id, path } = wanted[i];
-    try { (images[id] ??= {})[path] = parseLine(line, "content", "sha256").content; } catch { missing.push(`${id}: ${path}`); }
-  });
-  return { images, missing };
-}
-
-/** One line of `cartographer call --batch`, down to the tool's own JSON, which has the two given keys. */
-export function parseLine(line, key = "body", hash = "content_hash") {
-  let v = JSON.parse(line);
-  for (let i = 0; i < 6 && v && !(key in Object(v) && hash in Object(v)); i++) {
-    if (typeof v === "string") v = JSON.parse(v);
-    else v = v.structuredContent ?? v.result ?? v.content?.[0]?.text ?? v.text;
-  }
-  if (!v?.[hash]) throw new Error(`unexpected answer from cartographer: ${line.slice(0, 300)}`);
-  return v;
-}
-
 function main(argv) {
   const opt = { provider: "claude" };
   const ids = [];
@@ -268,7 +232,7 @@ function main(argv) {
   if (bad) throw new Error(`invalid page ID: ${bad}`);
   if (existsSync(opt.out) && readdirSync(opt.out).length) throw new Error(`${opt.out} is not empty: everything in it would be published`);
   const pages = readPages(ids, opt);
-  const { images, missing } = readImages(pages, opt);
+  const { images, missing } = readImages(pages.flatMap((p) => imagesOf(p).map((path) => ({ id: p.id, path }))), opt);
   if (missing.length) console.error(`images not found, shown as text:\n${missing.join("\n")}`);
   const files = build(opt.kb, pages, images);
   for (const [rel, html] of files) {
