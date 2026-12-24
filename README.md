@@ -104,6 +104,9 @@ Version 0.4.2 has been tested step by step with a local Artifact Server and a te
 ## 📚 Documentation
 
 - [Specification](docs/spec.md): requirements, verified constraints, what is left to test.
+- [Architecture](docs/architecture.md): repository structure and what each script does.
+- [Architecture decisions](docs/adr/): records of key design choices.
+- [Security](SECURITY.md): how to report a vulnerability.
 - [AGENTS.md](AGENTS.md): rules and commands for agents working on this repository.
 
 ## 📄 License

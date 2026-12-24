@@ -22,19 +22,19 @@ Artifact Server handles reviews, Cartographer handles memory. Without a bridge, 
 
 With Artifact Server 0.2.0 and Cartographer 0.33.0 and 0.33.1, on 2026-12-23:
 
-- A link to another file, followed inside the review window, leaves the page blank. This is why the pages do not link to each other.
+- A link to another file, followed inside the review window, leaves the page blank. See [ADR 0004](adr/0004-review-pages-do-not-link-to-each-other.md).
 - `&path=<file>` in the review URL opens a file directly.
 - `anchor.originalText` contains the text as displayed, without Markdown. A comment with no selection has `anchor: null`; one on the whole version also has `path: null`.
 - A resolved thread refuses replies (`COMMENT_RESOLVED`).
 - `artifactserver connect claude` fails with Claude Code 2.1.355, because it does not recognize its message "No MCP server named". `setup.mjs` uses `claude mcp add`.
 - In the desktop app `claude` is not on PATH: the session gives its location in `CLAUDE_CODE_EXECPATH`.
 - `tar` on Windows does not extract the whole package, which exceeds the NTFS hard link limit. `setup.mjs` writes copies.
-- The local server started by Artifact Server changes port at every start. Its bridge, however, reuses a server that is already running, so `setup.mjs bridge` starts it first on port 43117, with the same lock file and the hidden option `--managed`: check this again at every change of `RELEASE`. If the port is taken, it falls back to a random one (`stableLinks: false`).
+- The local server started by Artifact Server changes port at every start. Its bridge, however, reuses a server that is already running, using a start lock file and the hidden option `--managed`: check this again at every change of `RELEASE`. See [ADR 0001](adr/0001-fixed-port-43117.md).
 - Only Claude Code uses the launcher: Codex, Cursor and VS Code are connected by `artifactserver connect`, so if they start first the port is random.
 - `links.artifact` answers `CONTENT_NOT_PUBLIC` in a browser with no session. `links.review` without `version` works, and always opens the current version.
 - `artifactserver publish` looks for the data folder in the current directory by default, not in the home.
 - The review window allows inline scripts and styles, but only requests to the same artifact: no CDN.
-- The separate files of an artifact are served from a `*.localhost` subdomain. Chrome loads them; the built-in browser of the Claude desktop app does not. This is why the artifact is a single file.
+- The separate files of an artifact are served from a `*.localhost` subdomain. Chrome loads them; the built-in browser of the Claude desktop app does not. See [ADR 0002](adr/0002-artifact-is-a-single-html-file.md).
 - There is no simple way to read back a single published file: `artifact_get` gives only the manifest, and the link from `artifact_open` is single-use. This is why the origin is kept in the KB.
 - The Atlas shows only images attached to the page itself, which must have a folder of its own (`concept_expand`).
 - Searching for an artifact ID also finds the page that shows it: `review-to-kb` tells this case apart from a review that is already recorded.
@@ -43,7 +43,7 @@ With Artifact Server 0.2.0 and Cartographer 0.33.0 and 0.33.1, on 2026-12-23:
 - On Windows, renaming the unpacked folder can fail with `EPERM` if another program is reading it. `setup.mjs` keeps retrying for about 16 seconds.
 - Pages whose ID has accents, spaces or a leading underscore are published, open with an encoded `&path=`, and show their real path in the comment box.
 - Artifact Server writes its PID in the start lock too, and takes over a lock older than 30 seconds, but then starts on a random port: `setup.mjs` must take over a lock left by a crash first.
-- Plugin scripts cannot reach `localhost` or IP addresses with `permissions.net`, and a plugin page in the Atlas can only call read-only tools. This is why the plugin contains only skills.
+- Plugin scripts cannot reach `localhost` or IP addresses with `permissions.net`, and a plugin page in the Atlas can only call read-only tools. See [ADR 0003](adr/0003-plugin-contains-only-skills.md).
 
 ## To be tested
 
