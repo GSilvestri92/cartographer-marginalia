@@ -98,10 +98,9 @@ test("an agent that npm installed as a .cmd is run, with its arguments intact", 
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(calls(log), [["mcp", "add", "artifact-server", "--url", "https://a&b.example.com/mcp"]]);
 });
-test("what cmd.exe would expand is refused", (t) => {
+// The lookup joins with the separator of this system, so this one is only for Windows.
+test("what cmd.exe would expand is refused", { skip: process.platform !== "win32" && "Windows only" }, (t) => {
   const d = temp(t); writeFileSync(join(d, "codex.cmd"), "");
-  // The lookup joins with the separator of this system, so this one is only for Windows.
-  if (process.platform !== "win32") return;
   for (const a of ["%PATH%", 'a"b', "a\nb"]) assert.throws(() => agentCommand("codex", [a], { Path: d }, "win32"), /cannot pass/);
 });
 test("remove disconnects Claude Code when the program is broken, and names what it could not check", (t) => {

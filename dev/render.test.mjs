@@ -47,7 +47,10 @@ test("code in a numbered step stays in the step", () => {
   assert.match(h, /<pre><code>a\n  b<\/code>/);
 });
 test("no line is lost and odd input terminates", () => {
-  for (const s of ["```\nopen", "|x", "- ", "#", "> ", "a_b_c **x", "---", "1) a\n- b", "  - a\n- b"]) markdown(s, link);
+  for (const [s, want] of [
+    ["```\nopen", /open/], ["|x", /\|x/], ["- ", /<li>/], ["#", /#/], ["> ", /<blockquote>/],
+    ["a_b_c **x", /a_b_c \*\*x/], ["---", /<hr>/], ["1) a\n- b", /<li>a<\/li>[\s\S]*<li>b<\/li>/], ["  - a\n- b", /<li>a<\/li>[\s\S]*<li>b<\/li>/],
+  ]) assert.match(markdown(s, link), want, s);
   assert.match(markdown("snake_case_name", link), /snake_case_name/);
 });
 test("very deep quotes and lists do not stop the page", () => {
