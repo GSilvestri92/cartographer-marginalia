@@ -39,6 +39,7 @@ With Artifact Server 0.2.0 and Cartographer 0.33.0 and 0.33.1, on 2026-12-23:
 - The Atlas shows only images attached to the page itself, which must have a folder of its own (`concept_expand`).
 - Searching for an artifact ID also finds the page that shows it: `review-to-kb` tells this case apart from a review that is already recorded.
 - `cartographer call --kb <kb>` refuses a KB that is not being served: the scripts always pass it.
+- `/health` does not say which process answers. `setup.mjs stop` therefore reads the command line of the recorded PID, and ends it only if it is the server of that data folder.
 - On Windows, renaming the unpacked folder can fail with `EPERM` if another program is reading it. `setup.mjs` keeps retrying for about 16 seconds.
 - Pages whose ID has accents, spaces or a leading underscore are published, open with an encoded `&path=`, and show their real path in the comment box.
 - Artifact Server writes its PID in the start lock too, and takes over a lock older than 30 seconds, but then starts on a random port: `setup.mjs` must take over a lock left by a crash first.
@@ -46,6 +47,7 @@ With Artifact Server 0.2.0 and Cartographer 0.33.0 and 0.33.1, on 2026-12-23:
 
 ## To be tested
 
+- `setup.mjs stop` and a second `connect claude` of 0.4.3 with a real Artifact Server and Claude Code: the automated tests use stand-ins.
 - The skills used by an agent on its own, including with a hostile comment.
 - `marginalia-setup` on macOS and Linux, and with Codex, Cursor and VS Code.
 - Updating from one version of Artifact Server to the next.

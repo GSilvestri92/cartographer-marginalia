@@ -50,6 +50,10 @@ test("no line is lost and odd input terminates", () => {
   for (const s of ["```\nopen", "|x", "- ", "#", "> ", "a_b_c **x", "---", "1) a\n- b", "  - a\n- b"]) markdown(s, link);
   assert.match(markdown("snake_case_name", link), /snake_case_name/);
 });
+test("very deep quotes and lists do not stop the page", () => {
+  for (const s of [">".repeat(20000) + " end", "* - ".repeat(5000) + "end"]) assert.match(markdown(s, link), /end/);
+  assert.equal(markdown("> > > a", link).match(/<blockquote>/g).length, 3);
+});
 test("the file path is the page ID, and pages do not link to each other", () => {
   const f = build("kb1", [page("m/a", "see [[m/n/b]] and [[z/q|Q]]"), page("m/n/b", "# B")]);
   assert.deepEqual([...f.keys()], ["kb1/m/a.html", "kb1/m/n/b.html", "index.html"]);
@@ -65,7 +69,7 @@ test("IDs that leave the folder, duplicates and partial pages are refused", () =
 });
 test("older page IDs are accepted, names that a system cannot store are not", () => {
   for (const id of ["m/città", "m/_index", "m/a b", "m/v1.2"]) assert.ok(safeId(id), id);
-  for (const id of ["", "m/", "/m", "m//a", "m/..", "./a", "m/.git", "m/a.", "m/a ", "m\\a", "C:/a", "m/a:b", "m/a\u0000", "m/NUL", "m/aux.x", "-m/a"]) assert.ok(!safeId(id), id);
+  for (const id of ["", "m/", "/m", "m//a", "m/..", "./a", "m/.git", "m/a.", "m/a ", "m\\a", "C:/a", "m/a:b", "m/a\u0000", "m/NUL", "m/aux.x", "-m/a", "m/$(x)", "m/`x`"]) assert.ok(!safeId(id), id);
   assert.throws(() => build("k", [page("m/A", ""), page("m/a", "")]), /twice/);
 });
 test("the scripts run through a link to their folder", (t) => {

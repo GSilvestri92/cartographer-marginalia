@@ -1,6 +1,6 @@
 schema: 2
 name: marginalia
-version: 0.4.2
+version: 0.4.3
 display_name: Marginalia
 description: Interactive artifacts and reviews for your KB, powered by Artifact Server.
 cartographer: ">=0.33.0"

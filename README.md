@@ -2,7 +2,7 @@
 
 **Interactive artifacts and reviews for your knowledge base.**
 
-![Version 0.4.2](https://img.shields.io/badge/version-0.4.2-b45309)
+![Version 0.4.3](https://img.shields.io/badge/version-0.4.3-b45309)
 ![Cartographer 0.33.0 or later](https://img.shields.io/badge/Cartographer-%E2%89%A5%200.33.0-0b5c8a)
 ![Node.js 24.12 or later](https://img.shields.io/badge/Node.js-%E2%89%A5%2024.12-15803d)
 [![MIT license](https://img.shields.io/badge/license-MIT-6b7280)](LICENSE)
@@ -99,7 +99,7 @@ Ask your agent to **"Remove Artifact Server"** before you remove the plugin. You
 
 ## 🚧 Status
 
-Version 0.4.2 has been tested step by step with a local Artifact Server and a temporary KB, on Windows. An agent following the skills on its own has not been tested yet. Neither have setup on macOS and Linux, setup with Codex, Cursor and VS Code, and team servers. The [specification](docs/spec.md) has the full list.
+Version 0.4.2 has been tested step by step with a local Artifact Server and a temporary KB, on Windows. The fixes in 0.4.3 have automated tests only. An agent following the skills on its own has not been tested yet. Neither have setup on macOS and Linux, setup with Codex, Cursor and VS Code, and team servers. The [specification](docs/spec.md) has the full list.
 
 ## 📚 Documentation
 

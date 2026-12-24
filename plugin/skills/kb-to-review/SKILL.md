@@ -9,7 +9,7 @@ Part A publishes pages. Part B turns the comments into corrections. The KB stays
 published HTML is a copy for reading and commenting, never edited by hand.
 
 Needs the Artifact Server and Cartographer MCP tools. If `artifact_*` is missing, offer the `marginalia-setup` skill
-and stop. Part A also needs Node.js 20+ and the `cartographer` command.
+and stop. Part A also needs Node.js 24.12+ and the `cartographer` command.
 
 ## A. Publish
 
@@ -21,7 +21,10 @@ and stop. Part A also needs Node.js 20+ and the `cartographer` command.
    `--public` unless they ask for it in those words.
 3. **Render** into an empty folder outside the KB. `<skill dir>` is the folder of this file:
 
-       node "<skill dir>/scripts/render.mjs" --kb <kb> --out <empty dir> --provider <client> <id> [<id> ...]
+       node "<skill dir>/scripts/render.mjs" --kb "<kb>" --out "<empty dir>" --provider <client> "<id>" ["<id>" ...]
+
+   **Quote every value** in these commands with double quotes, as shown. Titles, names and page IDs come from the KB: if one contains
+   `"`, `$`, a backtick, `%` or a line break, do not put it in a command. Choose a plain title, or tell the user about the ID.
 
    `<client>` is the name Cartographer has for this agent (`claude`, `codex`, ...). The script reads the pages
    itself, so do not retype them. It writes `<kb>/<id>.html` per page, and `index.html` when there is more than one: **the path is how a
@@ -29,11 +32,11 @@ and stop. Part A also needs Node.js 20+ and the `cartographer` command.
    and the script lists the attached ones it could not read: tell the user.
 4. **Publish.** On a server that `marginalia-setup` installed on this machine:
 
-       node "<skill dir>/../marginalia-setup/scripts/setup.mjs" cli publish <dir> --name "<title>" --entry <index.html or the only page> --tag kb-review
+       node "<skill dir>/../marginalia-setup/scripts/setup.mjs" cli publish "<dir>" --name "<title>" --entry "<index.html or the only page>" --tag kb-review
 
    With the `artifactserver` command, the same arguments after `artifactserver publish`, plus `--profile <name>` for a team
    server, or `--data "<home>/.artifact-server"` for one on this machine (the default is a folder in the current
-   directory, not in the home). Add `--project` when there is more than one. For a new round on the same artifact, use `--artifact <artifact ID> --expected-version <current version ID>` instead of `--name`,
+   directory, not in the home). Add `--project` when there is more than one. For a new round on the same artifact, use `--artifact "<artifact ID>" --expected-version "<current version ID>"` instead of `--name`,
    `--entry` and `--tag`. Without either command, use the MCP upload tools (`artifact_create_upload`,
    `artifact_commit_upload`).
 5. Give the user one link per page: `links.review` plus `&path=<kb>/<id>.html`, URL-encoded

@@ -142,17 +142,25 @@ export function claudeEntry(code, out, root) {
   const args = out.match(/^\s*Args: (.*)$/m)?.[1] ?? "";
   return user && args.startsWith(root + sep) ? "ours" : "other";
 }
-const claudeState = (p) => { const r = claude(["mcp", "get", "artifact-server"]); return claudeEntry(r.code, r.out, p.root); };
+const claudeGet = () => claude(["mcp", "get", "artifact-server"]);
+const claudeState = (p) => { const r = claudeGet(); return claudeEntry(r.code, r.out, p.root); };
 
 // Artifact Server 0.2.0 has its own `connect claude`, which does not understand the answers of current Claude Code.
 function connectClaude(p) {
-  const state = claudeState(p);
+  const now = claudeGet();
+  const state = claudeEntry(now.code, now.out, p.root);
   if (state === "other") throw new Error("Claude Code already has an unmanaged artifact-server entry: left as it is");
-  if (state === "ours") disconnectClaude();
   // A copy outside the plugin, whose folder changes with each version.
   if (resolve(import.meta.filename) !== p.launcher) copyFileSync(import.meta.filename, p.launcher);
-  const r = claude(["mcp", "add", "--transport", "stdio", "--scope", "user", "artifact-server", "--", process.execPath, p.launcher, "bridge", "--root", p.root, "--data", p.data]);
-  if (r.code !== 0) throw new Error(r.out);
+  const args = [p.launcher, "bridge", "--root", p.root, "--data", p.data];
+  if (state === "ours") {
+    // Claude Code cannot replace an entry, only remove and add it: one that is already right is not put at risk.
+    const line = (key) => now.out.match(new RegExp(`^\\s*${key}: (.*?)\\s*$`, "m"))?.[1];
+    if (line("Command") === process.execPath && line("Args") === args.join(" ")) return;
+    disconnectClaude();
+  }
+  const r = claude(["mcp", "add", "--transport", "stdio", "--scope", "user", "artifact-server", "--", process.execPath, ...args]);
+  if (r.code !== 0) throw new Error(`${r.out}${state === "ours" ? "\nThe old entry is already removed, so Claude Code is not connected now: once this is fixed, run connect claude again" : ""}`);
 }
 function disconnectClaude() {
   const r = claude(["mcp", "remove", "--scope", "user", "artifact-server"]);
@@ -173,11 +181,16 @@ export function takeLock(lock) {
   for (let i = 0; i < 2; i++) {
     try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); return true; } catch (e) { if (e.code !== "EEXIST") return false; }
     try {
-      const pid = Number(readFileSync(lock, "utf8").trim());
+      const seen = readFileSync(lock, "utf8");
+      const pid = Number(seen.trim());
       let gone = Date.now() - statSync(lock).mtimeMs > 600_000;
       if (!gone && Number.isSafeInteger(pid) && pid > 0) try { process.kill(pid, 0); } catch (e) { gone = e.code === "ESRCH"; }
       if (!gone) return false;
-      rmSync(lock, { force: true });
+      // Another agent may have replaced it since: only the one that was read is removed.
+      const old = `${lock}.${process.pid}`;
+      renameSync(lock, old);
+      if (readFileSync(old, "utf8") !== seen) { renameSync(old, lock); return false; }
+      rmSync(old, { force: true });
     } catch (e) { if (e.code !== "ENOENT") return false; }
   }
   return false;
@@ -319,10 +332,30 @@ function team(client, address) {
   return { connected: client, server: url };
 }
 
+/** The command line of a process, empty when there is none or it belongs to someone else. */
+function commandLine(pid) {
+  const [file, args] = process.platform === "win32"
+    ? [join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command",
+      `$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').CommandLine`]]
+    : ["/bin/ps", ["-ww", "-o", "args=", "-p", String(pid)]];
+  const r = spawnSync(file, args, { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+  // ps exits with 1 when there is no such process.
+  if (r.error || (process.platform === "win32" && r.status !== 0)) throw new Error(`cannot check process ${pid}, nothing stopped: ${r.error?.message ?? r.stderr.trim()}`);
+  return r.stdout.trim();
+}
+
+/** Whether a command line is that of the server of this data folder. */
+export function isServer(line, data, platform = process.platform) {
+  const same = (s) => (platform === "win32" ? s.toLowerCase() : s);
+  const at = same(line).indexOf(same(data));
+  return at >= 0 && /\sstart\s+"?--data"?[\s=]+"?$/.test(line.slice(0, at)) && /^("|\s|$)/.test(line.slice(at + data.length));
+}
+
 async function stop(p) {
   const record = recordOf(p);
-  // Only a process that still answers as Artifact Server is ours: a PID may have been reused.
-  if (!(await healthy(record))) return false;
+  if (!Number.isSafeInteger(record?.pid) || record.pid <= 0 || !(await healthy(record))) return false;
+  // After a crash the PID may belong to another program, while another server answers on the same port.
+  if (!isServer(commandLine(record.pid), p.data)) return false;
   process.kill(record.pid);
   for (let i = 0; i < 50; i++) {
     try { process.kill(record.pid, 0); } catch { return true; }

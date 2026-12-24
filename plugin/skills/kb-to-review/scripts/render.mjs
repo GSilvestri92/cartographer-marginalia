@@ -7,9 +7,9 @@ import { pathToFileURL } from "node:url";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-/** An ID that stays inside its folder on every system. Older pages can have accents, spaces or a leading underscore. */
+/** An ID that stays inside its folder on every system, and that a shell does not expand between double quotes. Older pages can have accents, spaces or a leading underscore. */
 export const safeId = (id) => !id.startsWith("-") && id.split("/").every((p) =>
-  p && !/^[.\s]|[.\s]$|[<>:"\\|?*\u0000-\u001f\u007f]/.test(p) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p));
+  p && !/^[.\s]|[.\s]$|[<>:"\\|?*$`\u0000-\u001f\u007f]/.test(p) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p));
 /** Whether this file is the program being run, also through a link to its folder. */
 export const isMain = (url) => Boolean(process.argv[1]) && url === pathToFileURL(realpathSync(process.argv[1])).href;
 const fileOf = (kb, id) => `${kb}/${id}.html`;
@@ -79,7 +79,11 @@ function cells(row) {
 
 const indentOf = (l) => l.match(/^\s*/)[0].length;
 
-export function markdown(src, link, image) {
+// Deeper than any real page: beyond it quotes and lists stay text, or a hostile line would exhaust the stack.
+const MAX_DEPTH = 50;
+
+export function markdown(src, link, image, depth = 0) {
+  if (depth > MAX_DEPTH) return `<p>${inline(src, link, image)}</p>`;
   const lines = src.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
   const out = [];
   let i = 0;
@@ -109,7 +113,7 @@ export function markdown(src, link, image) {
     } else if (/^\s*>/.test(l)) {
       const q = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) q.push(lines[i].replace(/^\s*> ?/, ""));
-      out.push(`<blockquote>${markdown(q.join("\n"), link, image)}</blockquote>`);
+      out.push(`<blockquote>${markdown(q.join("\n"), link, image, depth + 1)}</blockquote>`);
     } else if ((m = l.match(LIST))) {
       const base = m[1].length;
       const ordered = /\d/.test(m[2]);
@@ -136,7 +140,7 @@ export function markdown(src, link, image) {
         const task = item[0].match(/^\[([ xX])\]\s+(.*)$/);
         if (task) item[0] = task[2];
         const box = task ? `<span class="box">${task[1] === " " ? "☐" : "☑"}</span> ` : "";
-        const html = markdown(item.join("\n"), link, image).replace(/^<p>([\s\S]*?)<\/p>/, "$1");
+        const html = markdown(item.join("\n"), link, image, depth + 1).replace(/^<p>([\s\S]*?)<\/p>/, "$1");
         items.push(`<li${task ? ' class="task"' : ""}>${box}${html}</li>`);
       }
       const first = l.match(/^\s*(\d+)/);
